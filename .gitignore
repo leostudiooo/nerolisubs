@@ -12,3 +12,6 @@ generator/.build_tmp/
 output/
 *.wav
 *.mp4
+
+.wrangler/
+.dev.vars*
