@@ -56,3 +56,12 @@ createApp(App)
     }),
   )
   .mount("#app");
+
+if (
+  import.meta.env.PROD &&
+  (location.protocol === "https:" || location.hostname === "localhost") &&
+  !window.__TAURI_INTERNALS__ &&
+  "serviceWorker" in navigator
+) {
+  navigator.serviceWorker.register("/sw.js").catch(console.error);
+}
