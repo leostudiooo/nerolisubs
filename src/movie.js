@@ -11,13 +11,20 @@ import {
 import template from "../generator/template.html?raw";
 
 // Render the generator's actual DOM and CSS into a self-contained SVG image.
-async function createStage(width, height) {
+async function createStage(
+  width,
+  height,
+  outputTarget,
+  stageWidth,
+  stageHeight,
+) {
   const frame = document.createElement("iframe");
   frame.hidden = true;
   const loaded = new Promise((resolve) => (frame.onload = resolve));
   frame.srcdoc = template.replace(
     "</head>",
-    `<style>html, body, .stage {width:${width}px;height:${height}px}</style></head>`,
+    `<style>html, body, .stage {width:${stageWidth}px;height:${stageHeight}px}
+    </style></head>`,
   );
   document.body.append(frame);
   await loaded;
@@ -25,15 +32,15 @@ async function createStage(width, height) {
   const stage = doc.getElementById("stage");
   const snapshot = doc.documentElement.cloneNode(true);
   snapshot.querySelector("script").remove();
-  const target = snapshot.querySelector("#stage");
-  target.style.gap = "26px";
+  const stageTarget = snapshot.querySelector("#stage");
+  stageTarget.style.gap = "26px";
   return {
     remove: () => frame.remove(),
     async paint(ctx, items, meta) {
       ctx.fillStyle = "black";
       ctx.fillRect(0, 0, width, height);
       if (!items.length) return;
-      target.replaceChildren();
+      stageTarget.replaceChildren();
       let lyrics = [];
       function render(slide) {
         frame.contentWindow.renderSlide(slide);
@@ -41,7 +48,7 @@ async function createStage(width, height) {
         if (!block) return;
         block.style.flexShrink = "0";
         block.lang = doc.documentElement.lang;
-        target.append(block);
+        stageTarget.append(block);
       }
       function flush() {
         if (lyrics.length) render({ ...meta, type: "lyric", lines: lyrics });
@@ -66,9 +73,9 @@ async function createStage(width, height) {
       const markup = new XMLSerializer().serializeToString(snapshot);
       const svg =
         '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-        width +
+        stageWidth +
         '" height="' +
-        height +
+        stageHeight +
         '"><foreignObject width="100%" height="100%">' +
         markup +
         "</foreignObject></svg>";
@@ -85,9 +92,12 @@ export async function renderMovie(
   cues,
   meta,
   progress,
-  landscape = false,
+  target = "portrait",
 ) {
-  const [width, height] = landscape ? [1920, 1080] : [1080, 1920];
+  const [width, height] =
+    target === "landscape" || target === "led" ? [1920, 1080] : [1080, 1920];
+  const [stageWidth, stageHeight] =
+    target === "led" ? [3200, 1520] : [width, height];
   const buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
     await file.arrayBuffer(),
   );
@@ -123,7 +133,13 @@ export async function renderMovie(
     ]),
   ].sort((a, b) => a - b);
   await document.fonts.ready;
-  const renderer = await createStage(width, height);
+  const renderer = await createStage(
+    width,
+    height,
+    target,
+    stageWidth,
+    stageHeight,
+  );
   await output.start();
   try {
     // Keep both tracks advancing concurrently to avoid muxer backpressure.

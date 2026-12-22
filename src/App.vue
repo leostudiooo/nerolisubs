@@ -519,7 +519,8 @@ async function files(list) {
 }
 let mediaFile;
 const rendering = ref(null);
-async function exportMovie(landscape) {
+const ledStretch = ref(false);
+async function exportMovie(target = "portrait") {
   if (!mediaFile || rendering.value !== null) return;
   rendering.value = 0;
   audio.pause();
@@ -534,7 +535,7 @@ async function exportMovie(landscape) {
       items,
       settings,
       (n) => (rendering.value = n),
-      landscape,
+      target === "landscape" && ledStretch.value ? "led" : target,
     );
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -1067,12 +1068,24 @@ onUnmounted(() => {
               : "MP4 · 请先导入音频"
           }}</v-btn>
           <template v-else>
-            <v-btn color="primary" variant="tonal" @click="exportMovie(false)"
+            <v-btn
+              color="primary"
+              variant="tonal"
+              @click="exportMovie('portrait')"
               >MP4 竖屏 · 1080 × 1920</v-btn
             >
-            <v-btn color="primary" variant="tonal" @click="exportMovie(true)"
+            <v-btn
+              color="primary"
+              variant="tonal"
+              @click="exportMovie('landscape')"
               >MP4 横屏 · 1920 × 1080</v-btn
             >
+            <v-switch
+              v-model="ledStretch"
+              label="舞台 LED 比例拉伸 · 3200 × 1520 → 1920 × 1080"
+              hide-details
+              density="compact"
+            />
           </template>
           <v-btn
             variant="tonal"
