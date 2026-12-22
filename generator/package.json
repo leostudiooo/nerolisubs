@@ -1,0 +1,21 @@
+{
+  "name": "gala-subtitle-generator",
+  "version": "1.0.0",
+  "description": "1080x1920 \u7ad6\u5c4f\u5267\u573a\u4fa7\u5c4f\u5b57\u5e55\u89c6\u9891\u65e0\u5934\u6e32\u67d3\u751f\u6210\u5668 (Playwright + FFmpeg)",
+  "main": "build.js",
+  "scripts": {
+    "build": "node build.js"
+  },
+  "keywords": [
+    "subtitle",
+    "theatre",
+    "gala",
+    "playwright",
+    "ffmpeg"
+  ],
+  "license": "SEE LICENSE IN ../LICENSE",
+  "type": "commonjs",
+  "dependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}

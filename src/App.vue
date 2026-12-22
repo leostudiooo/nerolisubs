@@ -1,0 +1,1049 @@
+<script setup>
+import {
+  ref,
+  computed,
+  shallowRef,
+  onMounted,
+  onUnmounted,
+  nextTick,
+} from "vue";
+import {
+  Undo2,
+  Redo2,
+  Import,
+  Download,
+  Settings2,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Plus,
+  Minus,
+  Trash2,
+  Pencil,
+  Check,
+  Keyboard,
+  GripVertical,
+  X,
+  Languages,
+} from "lucide-vue-next";
+import Timeline from "./Timeline.vue";
+import {
+  parse,
+  serialize,
+  manuscript,
+  stamp,
+  ms,
+  body,
+  pairs,
+  pad,
+} from "./formats";
+const defaults = {
+  sourceVariant: "auto",
+  fontVariant: "sc",
+  audio: "",
+  output: "./output/song.mp4",
+  title: "",
+};
+const meta = ref({ ...defaults }),
+  mode = ref("auto"),
+  limit = ref(5),
+  tab = ref("稿"),
+  editing = ref(true);
+const cues = ref([]),
+  selected = ref(),
+  draft = ref(""),
+  pending = ref(),
+  zoom = ref(75),
+  rate = ref(1);
+const audio = new Audio(),
+  peaks = shallowRef(),
+  now = ref(0),
+  total = ref(0),
+  playing = ref(false),
+  name = ref(""),
+  busy = ref(false);
+const input = ref(),
+  timeline = ref(),
+  modal = ref(""),
+  toast = ref(""),
+  over = ref(false),
+  notice = ref(false);
+const past = ref([]),
+  future = ref([]);
+
+const joins = ref([]),
+  chosen = ref([]),
+  anchor = ref(0),
+  view = ref("time");
+const units = computed(() => manuscript(draft.value, mode.value));
+const groups = computed(() => {
+  const result = [];
+  units.value.forEach((text, i) => {
+    if (!i || !joins.value.includes(i)) result.push({ first: i, parts: [] });
+    result.at(-1).parts.push(text);
+  });
+  return result;
+});
+const rows = computed(() => groups.value.map((g) => g.parts.join("\n")));
+const draftLines = (g) => g.parts.flatMap((text) => pairs(text, mode.value));
+const preview = computed(() => {
+  if (view.value === "time") return active.value;
+  if (view.value === "稿")
+    return chosen.value
+      .map((i) => groups.value[i])
+      .filter(Boolean)
+      .map((g) => ({ type: "lyric", lines: draftLines(g) }));
+  return chosen.value.map((i) => cues.value[i]).filter(Boolean);
+});
+function timelineFocus() {
+  view.value = "time";
+  chosen.value = [];
+}
+function pick(i, e = {}) {
+  const same = view.value === tab.value;
+  if (same && e.shiftKey && chosen.value.length) {
+    const a = Math.min(i, anchor.value);
+    chosen.value = Array.from(
+      { length: Math.abs(i - anchor.value) + 1 },
+      (_, k) => a + k,
+    );
+  } else {
+    anchor.value = i;
+    chosen.value =
+      same && (e.ctrlKey || e.metaKey)
+        ? chosen.value.includes(i)
+          ? chosen.value.filter((n) => n !== i)
+          : [...chosen.value, i].sort((a, b) => a - b)
+        : [i];
+  }
+  view.value = tab.value;
+  selected.value = tab.value === "轴" ? cues.value[chosen.value.at(-1)] : null;
+}
+function draftSelection(el) {
+  if (document.activeElement !== el || el.value !== draft.value) return;
+  const start = el.selectionStart,
+    end = Math.max(start, el.selectionEnd - 1);
+  let offset = 0,
+    n = 0;
+  const ids = [];
+  for (const line of el.value.split("\n")) {
+    if (line.trim()) {
+      const unit = Math.floor(n++ / (mode.value.includes("-") ? 2 : 1));
+      if (offset <= end && offset + line.length >= start) {
+        const id = groups.value.findIndex(
+          (g) => g.first <= unit && unit < g.first + g.parts.length,
+        );
+        if (id >= 0 && !ids.includes(id)) ids.push(id);
+      }
+    }
+    offset += line.length + 1;
+  }
+  chosen.value = ids;
+  anchor.value = ids[0] ?? 0;
+  view.value = "稿";
+  selected.value = null;
+}
+function editDraft(e) {
+  const old = units.value;
+  draft.value = e.target.value;
+  const fresh = units.value;
+  if (old.length !== fresh.length) {
+    let a = 0,
+      b = 0;
+    while (a < Math.min(old.length, fresh.length) && old[a] === fresh[a]) a++;
+    while (
+      b < Math.min(old.length, fresh.length) - a &&
+      old.at(-1 - b) === fresh.at(-1 - b)
+    )
+      b++;
+    joins.value = joins.value.flatMap((j) =>
+      j < a ? [j] : j > old.length - b ? [j + fresh.length - old.length] : [],
+    );
+  }
+  draftSelection(e.target);
+}
+function splitCue(c) {
+  const { members, lines, id, ...rest } = c;
+  if (
+    !Array.isArray(members) ||
+    members.reduce((n, m) => n + m.count, 0) !== lines.length
+  )
+    return lines.map((line, i) => ({
+      ...rest,
+      ...(i === 0 ? { id } : {}),
+      lines: [line],
+    }));
+  let pos = 0;
+  return members.map(({ count, from, to, ...original }) => {
+    const start = c.start + Math.round(from * (c.end - c.start));
+    return {
+      ...original,
+      start: Math.min(start, c.end - 1),
+      end: Math.max(
+        Math.min(start + 1, c.end),
+        c.start + Math.round(to * (c.end - c.start)),
+      ),
+      lines: lines.slice(pos, (pos += count)),
+    };
+  });
+}
+function groupSelection(split) {
+  const ids = chosen.value;
+  if (!ids.length || view.value === "time" || pending.value) return;
+  if (!split && (ids.length < 2 || ids.at(-1) - ids[0] + 1 !== ids.length))
+    return message("请选择相邻的多行");
+  if (view.value === "稿") {
+    const last = groups.value[ids.at(-1)];
+    save();
+    joins.value = split
+      ? joins.value.filter(
+          (j) =>
+            !ids.some(
+              (i) =>
+                j > groups.value[i].first &&
+                j < groups.value[i].first + groups.value[i].parts.length,
+            ),
+        )
+      : [...joins.value, ...ids.slice(1).map((i) => groups.value[i].first)];
+    const el = document.querySelector(".draft");
+    if (el) {
+      draftSelection(el);
+      return;
+    }
+    pick(ids[0]);
+    if (split)
+      pick(
+        groups.value.findIndex(
+          (g) => g.first === last.first + last.parts.length - 1,
+        ),
+        { shiftKey: true },
+      );
+    return;
+  }
+  const list = ids.map((i) => cues.value[i]);
+  if (list.some((c) => c.type !== "lyric"))
+    return message("标题页不能参与分组");
+  save();
+  let replacements;
+  if (split)
+    replacements = list.flatMap((c) =>
+      c.members || c.lines.length > 1 ? splitCue(c) : toRaw(c),
+    );
+  else {
+    const start = list[0].start,
+      end = Math.max(...list.map((c) => c.end));
+    const parts = list.flatMap((c) => (c.members ? splitCue(c) : [c]));
+    const members = parts.map(
+      ({ lines, start: a, end: b, openEnd, lrcUntil, ...info }) => ({
+        ...info,
+        count: lines.length,
+        from: (a - start) / (end - start),
+        to: (b - start) / (end - start),
+      }),
+    );
+    replacements = [
+      {
+        type: "lyric",
+        start,
+        end,
+        lines: parts.flatMap((c) => c.lines),
+        members,
+      },
+    ];
+  }
+  cues.value = [
+    ...cues.value.filter((c) => !list.includes(c)),
+    ...replacements,
+  ].sort((a, b) => a.start - b.start);
+  chosen.value = cues.value.flatMap((c, i) =>
+    replacements.includes(toRaw(c)) ? [i] : [],
+  );
+  anchor.value = chosen.value[0];
+  selected.value = cues.value[anchor.value];
+}
+
+const duration = computed(
+  () => total.value || Math.max(30000, ...cues.value.map((c) => c.end)),
+);
+const active = computed(() =>
+  cues.value.filter((c) => c.start <= now.value && now.value < c.end),
+);
+const modes = {
+  auto: "自动识别",
+  zh: "中文",
+  en: "外文",
+  "en-zh": "外文 + 中文",
+  "zh-en": "中文 + 外文",
+};
+import { toRaw } from "vue";
+import { sourceLanguage } from "./formats.js";
+const fonts = {
+  sc: "简体中文",
+  tc: "繁體中文 · 台湾",
+  hc: "繁體中文 · 香港",
+  hk: "繁體中文 · 香港 (hk)",
+};
+function message(s) {
+  toast.value = s;
+  notice.value = true;
+}
+function snapshot() {
+  return JSON.stringify({
+    cues: cues.value,
+    draft: draft.value,
+    joins: joins.value,
+    meta: meta.value,
+    mode: mode.value,
+    limit: limit.value,
+  });
+}
+function save() {
+  past.value.push(snapshot());
+  if (past.value.length > 80) past.value.shift();
+  future.value = [];
+}
+function undo(from, to) {
+  if (!from.length) return;
+  pending.value = null;
+  to.push(snapshot());
+  const data = JSON.parse(from.pop());
+  cues.value = data.cues;
+  draft.value = data.draft;
+  joins.value = data.joins || [];
+  timelineFocus();
+  meta.value = data.meta;
+  mode.value = data.mode;
+  limit.value = data.limit;
+  selected.value = null;
+  editing.value = !draft.value;
+}
+function insert(c) {
+  cues.value.push(c);
+  cues.value.sort((a, b) => a.start - b.start);
+  selected.value = c;
+  nextTick(() =>
+    document
+      .querySelector(".item.current")
+      ?.scrollIntoView({ block: "nearest" }),
+  );
+}
+function create(start, end, index = 0) {
+  if (end - start < 50) return message("字幕至少需要 50 毫秒");
+  save();
+  const lines = [...rows.value],
+    text = lines.splice(index, 1)[0];
+  const g = groups.value[index];
+  const contents = g ? draftLines(g) : [];
+  timelineFocus();
+  if (text) {
+    const count = g.parts.length;
+    joins.value = joins.value.flatMap((j) =>
+      j < g.first ? [j] : j >= g.first + count ? [j - count] : [],
+    );
+    draft.value = lines.join("\n");
+  }
+  insert({
+    type: "lyric",
+    start,
+    end,
+    lines: text ? contents : [{ zh: "", en: "" }],
+  });
+  if (!text) {
+    tab.value = "轴";
+    nextTick(() => document.querySelector(".inspector textarea")?.focus());
+  }
+}
+function add(t = now.value, i = 0) {
+  create(t, Math.min(t + 3000, duration.value), i);
+}
+function resize(c, start, end) {
+  if (
+    !Number.isFinite(start + end) ||
+    start < 0 ||
+    end - start < 1 ||
+    end > duration.value
+  )
+    return message("请检查起止时间");
+  save();
+  Object.assign(c, { start, end, openEnd: false });
+  delete c.lrcUntil;
+  cues.value.sort((a, b) => a.start - b.start);
+  if (view.value === "轴" && selected.value)
+    pick(cues.value.indexOf(selected.value));
+}
+function remove() {
+  if (selected.value) {
+    timelineFocus();
+    save();
+    cues.value = cues.value.filter((c) => c !== selected.value);
+    selected.value = null;
+  }
+}
+function cap() {
+  limit.value = Math.min(60, Math.max(0.1, Number(limit.value) || 5));
+  for (const c of cues.value) {
+    if (c.openEnd && total.value > c.start) c.end = total.value;
+    if ("lrcUntil" in c)
+      c.end = Math.min(
+        c.lrcUntil ?? Infinity,
+        c.start + Math.round(limit.value * 1000),
+        total.value > c.start ? total.value : Infinity,
+      );
+  }
+}
+function seek(t) {
+  now.value = Math.max(0, Math.min(t, duration.value));
+  if (total.value) audio.currentTime = now.value / 1000;
+  timeline.value.reveal(now.value);
+}
+function select(c) {
+  selected.value = c;
+  seek(c.start);
+}
+function skip(dir) {
+  const list = cues.value.map((c) => c.start);
+  seek(
+    dir > 0
+      ? (list.find((t) => t > now.value + 20) ?? duration.value)
+      : (list.reverse().find((t) => t < now.value - 20) ?? 0),
+  );
+}
+let frame;
+function sync() {
+  now.value = Math.round(audio.currentTime * 1000);
+  if (!audio.paused) frame = requestAnimationFrame(sync);
+}
+audio.onplay = () => {
+  playing.value = true;
+  sync();
+};
+audio.onpause = () => {
+  playing.value = false;
+  cancelAnimationFrame(frame);
+  sync();
+  finish();
+};
+async function toggle() {
+  if (!total.value) return input.value.click();
+  if (!audio.paused) return audio.pause();
+  audio.playbackRate = rate.value;
+  try {
+    await audio.play();
+  } catch {
+    message("音频无法播放，请换用 WAV 或 MP3");
+  }
+}
+async function loadAudio(file) {
+  audio.pause();
+  const ctx = new OfflineAudioContext(1, 1, 24000);
+  const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
+  const data = decoded.getChannelData(0),
+    wave = new Float32Array(Math.ceil(data.length / 100));
+  for (let i = 0; i < data.length; i++)
+    wave[Math.floor(i / 100)] = Math.max(
+      wave[Math.floor(i / 100)],
+      Math.abs(data[i]),
+    );
+  const url = URL.createObjectURL(file),
+    old = audio.src;
+  audio.src = url;
+  audio.load();
+  if (old) URL.revokeObjectURL(old);
+  peaks.value = wave;
+  total.value = Math.round(decoded.duration * 1000);
+  now.value = 0;
+  if (
+    !meta.value.title ||
+    meta.value.title === name.value.replace(/\.[^.]+$/, "")
+  )
+    meta.value.title = file.name.replace(/\.[^.]+$/, "");
+  name.value = file.name;
+  meta.value.audio = "./" + file.name;
+  cap();
+  timeline.value.reveal(0);
+}
+async function files(list) {
+  if (busy.value) return;
+  busy.value = true;
+  over.value = false;
+  try {
+    for (const file of Array.from(list)) {
+      const ext = file.name.split(".").pop().toLowerCase();
+      if (
+        file.type.startsWith("audio/") ||
+        /^(wav|m4a|mp3|flac|ogg|aac|opus)$/.test(ext)
+      ) {
+        await loadAudio(file);
+        continue;
+      }
+      if (!["txt", "srt", "vtt", "lrc", "ass", "ssa", "json"].includes(ext))
+        throw Error("不支持此文件类型");
+      const text = await file.text();
+      if (ext === "txt") {
+        timelineFocus();
+        save();
+        draft.value = [draft.value, text.trim()].filter(Boolean).join("\n");
+        tab.value = "稿";
+        editing.value = false;
+        continue;
+      }
+      const result = parse(
+        text,
+        ext,
+        mode.value,
+        limit.value * 1000,
+        total.value,
+      );
+      save();
+      cues.value = result.cues;
+      if (ext === "json")
+        meta.value = {
+          ...defaults,
+          ...result.meta,
+          fontVariant: result.meta.fontVariant || "sc",
+        };
+      tab.value = "轴";
+      timelineFocus();
+      select(cues.value[0]);
+      if (ext === "lrc")
+        message("已导入 LRC · 单句最长 " + limit.value + " 秒，可在设置中调整");
+    }
+  } catch (e) {
+    message(e.message);
+  } finally {
+    busy.value = false;
+    input.value.value = "";
+  }
+}
+function download(ext) {
+  try {
+    const s = serialize(cues.value, ext, meta.value, total.value);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([s], { type: "text/plain;charset=utf-8" }),
+    );
+    a.download = (meta.value.title || "字幕") + "." + ext;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    modal.value = "";
+  } catch (e) {
+    message(e.message);
+  }
+}
+function finish(at) {
+  if (!pending.value) return;
+  const start = pending.value.start;
+  pending.value = null;
+  create(
+    start,
+    typeof at === "number" ? at : Math.round(audio.currentTime * 1000),
+  );
+}
+function key(e) {
+  if (
+    !modal.value &&
+    !e.isComposing &&
+    (e.ctrlKey || e.metaKey) &&
+    e.code === "KeyG"
+  ) {
+    e.preventDefault();
+    if (!e.repeat) groupSelection(e.shiftKey);
+    return;
+  }
+  if (e.code === "Escape" && e.target.matches("textarea,input")) {
+    e.target.blur();
+    return;
+  }
+  if (
+    modal.value ||
+    e.isComposing ||
+    e.target.closest("input,textarea,select,[contenteditable=true]")
+  )
+    return;
+  const k = e.code;
+  if ((e.ctrlKey || e.metaKey) && k === "KeyZ") {
+    e.preventDefault();
+    return e.shiftKey
+      ? undo(future.value, past.value)
+      : undo(past.value, future.value);
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (k === "Space") {
+    timelineFocus();
+    e.preventDefault();
+    if (!e.repeat) toggle();
+  }
+  if (k === "ArrowLeft" || k === "ArrowRight") {
+    timelineFocus();
+    e.preventDefault();
+    seek(now.value + (k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1000 : 100));
+  }
+  if (k === "Delete" || k === "Backspace") remove();
+  if (!["KeyJ", "KeyK"].includes(k) || e.repeat) return;
+  if (!total.value) return message("先导入音频");
+  const boundary = audio.ended ? 0 : Math.round(audio.currentTime * 1000);
+  if (pending.value) finish(boundary);
+  if (!rows.value.length) return message("文稿已用完，请添加下一句");
+  editing.value = false;
+  tab.value = "稿";
+  if (audio.ended) seek(0);
+  timelineFocus();
+  pending.value = { key: k, start: boundary, text: rows.value[0] };
+  if (audio.paused) toggle();
+}
+function release(e) {
+  if (pending.value?.key === e.code) finish();
+}
+function leave(e) {
+  if (draft.value || cues.value.length) e.preventDefault();
+}
+const events = {
+  keydown: key,
+  keyup: release,
+  blur: finish,
+  beforeunload: leave,
+};
+onMounted(() =>
+  Object.entries(events).forEach(([k, f]) => window.addEventListener(k, f)),
+);
+onUnmounted(() => {
+  audio.pause();
+  URL.revokeObjectURL(audio.src);
+  Object.entries(events).forEach(([k, f]) => window.removeEventListener(k, f));
+});
+</script>
+<template>
+  <v-app
+    @dragover.prevent="over = $event.dataTransfer.types.includes('Files')"
+    @dragleave="!$event.relatedTarget && (over = false)"
+    @drop.prevent="files($event.dataTransfer.files)"
+  >
+    <input
+      hidden
+      type="file"
+      multiple
+      ref="input"
+      accept="audio/*,.lrc,.json,.txt,.srt,.vtt,.ssa,.ass"
+      @change="files(input.files)"
+    />
+    <header>
+      <img src="../mark.svg" width="32" /><strong>NeroliSubs</strong>
+      <span class="filename">{{ name || "未命名项目" }}</span>
+      <div class="space" />
+      <v-btn
+        icon
+        title="撤销"
+        :disabled="!past.length"
+        @click="undo(past, future)"
+        ><Undo2
+      /></v-btn>
+      <v-btn
+        icon
+        title="重做"
+        :disabled="!future.length"
+        @click="undo(future, past)"
+        ><Redo2
+      /></v-btn>
+      <v-btn icon title="快捷键" @click="modal = '快捷键'"><Keyboard /></v-btn>
+      <v-btn icon title="语言与设置" @click="modal = '项目设置'"
+        ><Settings2
+      /></v-btn>
+      <v-btn variant="tonal" @click="input.click()"><Import />导入</v-btn>
+      <v-btn
+        variant="flat"
+        color="primary"
+        :disabled="!cues.length"
+        @click="modal = '导出字幕'"
+        ><Download />导出</v-btn
+      >
+    </header>
+    <main>
+      <section>
+        <nav>
+          <button
+            v-for="t in ['稿', '轴']"
+            :class="{ chosen: t === tab }"
+            @click="
+              tab = t;
+              timelineFocus();
+              selected = null;
+            "
+          >
+            {{ t === "稿" ? "文稿" : "字幕" }}
+            <small>{{ t === "稿" ? rows.length : cues.length }}</small>
+          </button>
+          <div class="space" />
+          <v-btn icon title="语言与字形" @click="modal = '项目设置'"
+            ><Languages
+          /></v-btn>
+          <v-btn
+            v-if="tab === '稿'"
+            icon
+            :title="editing ? '完成编辑' : '编辑文稿'"
+            @click="editing = !editing"
+            ><Check v-if="editing" /><Pencil v-else
+          /></v-btn>
+          <v-btn v-else icon title="添加字幕" @click="add()"><Plus /></v-btn>
+        </nav>
+        <textarea
+          class="draft"
+          v-if="tab === '稿' && (editing || !draft)"
+          @paste="editing = true"
+          @focusin="
+            editing = true;
+            draftSelection($event.target);
+          "
+          :value="draft"
+          @input="editDraft"
+          @select="draftSelection($event.target)"
+          @click="draftSelection($event.target)"
+          @keyup="draftSelection($event.target)"
+          placeholder="粘贴文稿，或拖入 TXT 文件&#10;每行一句，双语可在设置中配对"
+          @focus="save"
+          @keydown.esc="
+            $event.target.blur();
+            editing = false;
+          "
+          @blur="editing = false"
+        ></textarea>
+        <div class="items" v-else-if="tab === '稿'">
+          <div
+            class="item"
+            :class="{ current: view === '稿' ? chosen.includes(i) : i === 0 }"
+            @click="pick(i, $event)"
+            tabindex="0"
+            @keydown.enter="pick(i, $event)"
+            v-for="(s, i) in rows"
+            draggable="true"
+            @dragstart="$event.dataTransfer.setData('text/cue', i)"
+            @dblclick="add(now, i)"
+          >
+            <GripVertical /><small>{{ pad(i + 1) }}</small
+            ><span>{{ s }}</span
+            ><small v-if="groups[i].parts.length > 1"
+              >组 · {{ groups[i].parts.length }}</small
+            >
+          </div>
+        </div>
+        <div class="items" v-else>
+          <div v-if="!cues.length" class="muted">
+            导入字幕，或在波形上拖出第一句
+          </div>
+          <button
+            class="item"
+            v-for="(c, i) in cues"
+            :class="{
+              current: view === '轴' ? chosen.includes(i) : c === selected,
+              live: active.includes(c),
+            }"
+            @click="pick(i, $event)"
+          >
+            <small>{{ stamp(c.start).slice(3) }}</small><span>{{
+              body(c) || "空字幕"
+            }}</span
+            ><small v-if="c.lines?.length > 1">组 · {{ c.lines.length }}</small>
+          </button>
+        </div>
+      </section>
+      <article>
+        <div class="stage">
+          <button
+            class="empty"
+            v-if="!total && !cues.length && !preview.length"
+            @click="input.click()"
+          >
+            <div class="wave">
+              <i
+                v-for="n in 53"
+                :style="{
+                  height:
+                    Math.round(
+                      5 +
+                        65 *
+                          Math.sin((n * Math.PI) / 54) ** 2 *
+                          (0.3 + 0.7 * Math.abs(Math.sin(n * 0.55))),
+                    ) + 'px',
+                }"
+              ></i>
+            </div>
+            <b>{{ busy ? "正在读取音频…" : "拖入音频，开始打轴" }}</b>
+            <span>或点击选择音频、字幕与文稿</span>
+          </button>
+          <div
+            class="preview"
+            v-else
+            :lang="
+              meta.fontVariant === 'sc'
+                ? 'zh-CN'
+                : meta.fontVariant === 'tc'
+                  ? 'zh-TW'
+                  : 'zh-HK'
+            "
+          >
+            <div v-if="pending">{{ pending.text }}</div>
+            <template v-else v-for="c in preview"
+              ><div v-if="c.type === 'title'">{{ body(c) }}</div>
+              <div v-else v-for="line in c.lines">
+                <div
+                  :lang="
+                    sourceLanguage(
+                      line.en,
+                      c.sourceVariant || meta.sourceVariant,
+                      c.fontVariant || meta.fontVariant,
+                    )
+                  "
+                >
+                  {{ line.en }}
+                </div>
+                <div
+                  :lang="
+                    sourceLanguage(line.zh, c.fontVariant || meta.fontVariant)
+                  "
+                  :class="{ translation: line.en }"
+                >
+                  {{ line.zh }}
+                </div>
+              </div></template
+            >
+            <small v-if="!pending && !preview.length && !playing">{{
+              total ? "等待字幕" : "点击导入音频"
+            }}</small>
+          </div>
+        </div>
+        <div
+          class="inspector"
+          v-if="selected"
+          @focusin="
+            view = '轴';
+            chosen = [cues.indexOf(selected)];
+            anchor = chosen[0];
+          "
+        >
+          <div class="times">
+            <input
+              v-for="k in ['start', 'end']"
+              :title="k === 'start' ? '开始' : '结束'"
+              :value="stamp(selected[k])"
+              @change="
+                resize(
+                  selected,
+                  k === 'start' ? ms($event.target.value) : selected.start,
+                  k === 'end' ? ms($event.target.value) : selected.end,
+                );
+                $event.target.value = stamp(selected[k]);
+              "
+              @keydown.enter="$event.target.blur()"
+            />
+            <div class="space" />
+            <v-btn
+              v-if="selected.type === 'lyric'"
+              icon
+              title="添加一组双语"
+              @click="
+                save();
+                selected.lines.push({ en: '', zh: '' });
+              "
+              ><Plus /></v-btn
+            ><v-btn icon title="删除字幕" @click="remove"><Trash2 /></v-btn
+            ><v-btn
+              icon
+              title="关闭编辑"
+              @click="
+                selected = null;
+                timelineFocus();
+              "
+              ><X
+            /></v-btn>
+          </div>
+          <div class="fields" v-if="selected.type === 'title'">
+            <textarea
+              rows="1"
+              v-for="(label, k) in {
+                titleEn: '外文标题',
+                titleZh: '中文标题',
+                show: '剧目',
+                cast: '卡司',
+              }"
+              :placeholder="label"
+              v-model="selected[k]"
+              @focus="save"
+            />
+          </div>
+          <div class="fields" v-else v-for="(line, i) in selected.lines">
+            <textarea
+              rows="1"
+              v-model="line.en"
+              placeholder="外文"
+              @focus="save"
+            /><textarea
+              rows="1"
+              v-model="line.zh"
+              placeholder="中文"
+              @focus="save"
+            /><button
+              v-if="selected.lines.length > 1"
+              @click="
+                save();
+                selected.lines.splice(i, 1);
+              "
+            >
+              <Minus />
+            </button>
+          </div>
+        </div>
+      </article>
+    </main>
+    <footer @pointerdown.capture="timelineFocus" @focusin="timelineFocus">
+      <code
+        >{{ stamp(now) }} <em>/ {{ stamp(total) }}</em></code
+      >
+      <div class="transport">
+        <v-btn icon title="上一句" @click="skip(-1)"><SkipBack /></v-btn>
+        <v-btn
+          icon
+          title="播放 / 暂停"
+          variant="flat"
+          color="primary"
+          @click="toggle"
+          ><Pause v-if="playing" fill="currentColor" /><Play
+            v-else
+            fill="currentColor"
+        /></v-btn>
+        <v-btn icon title="下一句" @click="skip(1)"><SkipForward /></v-btn>
+      </div>
+      <div class="space" />
+      <select
+        v-model="rate"
+        @change="
+          audio.playbackRate = rate;
+          $event.target.blur();
+        "
+        title="播放速度"
+      >
+        <option v-for="r in [0.5, 0.75, 1, 1.25, 1.5, 2]" :value="r">
+          {{ r }}×
+        </option>
+      </select>
+      <Minus /><input
+        type="range"
+        min="16"
+        max="320"
+        v-model.number="zoom"
+        title="时间轴缩放"
+        @change="$event.target.blur()"
+      /><Plus />
+    </footer>
+    <Timeline
+      @pointerdown.capture="timelineFocus"
+      @focusin="timelineFocus"
+      tabindex="0"
+      ref="timeline"
+      v-bind="{
+        cues,
+        duration,
+        peaks,
+        now,
+        zoom,
+        selected,
+        pending,
+        running: playing,
+      }"
+      @seek="seek"
+      @create="create"
+      @resize="resize"
+      @select="selected = $event"
+      @drop-line="add"
+    />
+    <div class="hints">
+      <kbd>Space</kbd> 播放 / 暂停 <kbd>J</kbd><kbd>K</kbd> 按住打轴，松开结束
+      <span>拖动波形划定区间</span>
+      <div class="space" />
+      {{ modes[mode] }} · {{ fonts[meta.fontVariant] }}
+    </div>
+    <v-dialog
+      :model-value="!!modal"
+      @update:model-value="modal = ''"
+      max-width="460"
+    >
+      <v-card rounded="xl" class="sheet">
+        <div class="times">
+          <h3>{{ modal }}</h3>
+          <div class="space" />
+          <v-btn icon @click="modal = ''"><X /></v-btn>
+        </div>
+        <template v-if="modal === '项目设置'">
+          <label
+            >导入与文稿语言<select v-model="mode">
+              <option v-for="(label, k) in modes" :value="k">
+                {{ label }}
+              </option>
+            </select></label
+          >
+          <label
+            >原文字形<select v-model="meta.sourceVariant">
+              <option value="auto">自动识别</option>
+              <option value="jp">日语</option>
+              <option value="kr">韩语</option>
+              <option v-for="(label, k) in fonts" :key="k" :value="k">
+                {{ label }}
+              </option>
+            </select></label
+          >
+          <label
+            >译文 / 单语字形<select v-model="meta.fontVariant">
+              <option v-for="(label, k) in fonts" :value="k">
+                {{ label }}
+              </option>
+            </select></label
+          >
+          <v-text-field
+            label="LRC 单句最长秒数"
+            type="number"
+            min=".1"
+            max="60"
+            step=".5"
+            v-model.number="limit"
+            @focus="save"
+            @change="cap"
+          />
+          <v-text-field label="项目名" v-model="meta.title" />
+          <v-text-field label="音频路径" v-model="meta.audio" />
+          <v-text-field label="输出视频路径" v-model="meta.output" />
+          <v-btn
+            color="primary"
+            variant="flat"
+            @click="
+              cap();
+              modal = '';
+            "
+            >完成</v-btn
+          >
+        </template>
+        <template v-else-if="modal === '快捷键'"
+          ><p>Shift 点选连续多行，Ctrl / ⌘ + G 分组，加 Shift 解除分组。</p>
+          <p>空格　播放或暂停</p>
+          <p>J / K　按住开始，松开结束。按住一个键时按下另一个键，连续切句。</p>
+          <p>← / →　移动 0.1 秒，按住 Shift 移动 1 秒</p>
+          <p>Esc　退出文稿编辑</p>
+          <p>拖动字幕块移动整句，拖动两端微调时间。</p>
+        </template>
+        <template v-else
+          ><v-btn
+            variant="tonal"
+            v-for="(label, k) in {
+              json: '生成器 JSON',
+              srt: 'SubRip · SRT',
+              vtt: 'WebVTT',
+              lrc: 'LRC · 仅开始时间',
+            }"
+            @click="download(k)"
+            >{{ label }}</v-btn
+          ></template
+        >
+      </v-card></v-dialog
+    >
+    <v-snackbar v-model="notice">{{ toast }}</v-snackbar>
+    <div class="drop" v-if="over">松开导入文件</div>
+  </v-app>
+</template>

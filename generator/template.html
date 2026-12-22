@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>Subtitle Slide Template</title>
+<style>
+  /* 中西文字体自动分流：西文优先 Times New Roman，中文回退到 思源宋体 Medium */
+  @font-face {
+    font-family: "GalaSerif";
+    src: local("Times New Roman");
+    unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F;
+  }
+  @font-face {
+    font-family: "GalaSerif";
+    src: local("Source Han Serif SC Medium"), local("Source Han Serif CN Medium"), local("思源宋体 Medium"), local("Source Han Serif SC"), local("Songti SC");
+    font-weight: 500;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    background: #000000;
+    color: #ffffff;
+    font-family: "Times New Roman", "Source Han Serif SC Medium", "Source Han Serif CN Medium", "Source Han Serif SC", "思源宋体", "Songti SC", serif;
+    font-weight: 500;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  html.font-tc, html.font-tc body {
+    font-family: "Times New Roman", "Source Han Serif TC Medium", "思源宋體 Medium", "Source Han Serif TC", "思源宋體", "Source Han Serif HC Medium", "Songti TC", serif;
+  }
+
+  html.font-hc, html.font-hc body {
+    font-family: "Times New Roman", "Source Han Serif HC Medium", "思源宋體 香港 Medium", "Source Han Serif HC", "思源宋體 香港", "Source Han Serif TC Medium", "Songti TC", serif;
+  }
+
+  .stage {
+    width: 1080px;
+    height: 1920px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 0 24px; /* 允许占满 1080p 宽度，仅留极窄安全边距 */
+  }
+
+  /* 标题页样式 */
+  .title-slide {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    width: 100%;
+  }
+
+  .title-en {
+    font-size: 96px;
+    line-height: 1.18;
+    font-weight: 400;
+    letter-spacing: 0.5px;
+  }
+
+  .title-zh {
+    font-size: 76px;
+    line-height: 1.28;
+    font-weight: 500;
+    letter-spacing: 2px;
+    margin-top: -4px;
+  }
+
+  .title-zh.title-zh-primary {
+    font-size: 92px;
+    line-height: 1.24;
+    letter-spacing: 3px;
+    margin-top: 0;
+  }
+
+  .title-show {
+    font-size: 64px;
+    line-height: 1.32;
+    font-weight: 500;
+    letter-spacing: 2px;
+    margin-top: 10px;
+  }
+
+  .title-cast {
+    font-size: 46px;
+    line-height: 1.55;
+    font-weight: 500;
+    letter-spacing: 1.5px;
+    margin-top: 28px;
+    color: rgba(255, 255, 255, 0.94);
+    white-space: pre-line;
+  }
+
+  /* 正文字幕页样式：基于版本 C (68px/64px)，收紧句间段距 */
+  .lyric-slide {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    gap: 26px;
+  }
+
+  .lyric-couple {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    gap: 5px;
+  }
+
+  .lyric-en {
+    font-size: 68px;
+    line-height: 1.22;
+    font-weight: 400;
+    letter-spacing: 0.2px;
+    width: 100%;
+    text-wrap: balance;
+    white-space: pre-line;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  .lyric-zh {
+    font-size: 64px;
+    line-height: 1.30;
+    font-weight: 500;
+    letter-spacing: 1.5px;
+    width: 100%;
+    text-wrap: balance;
+    white-space: pre-line;
+  }
+
+  /* 当单页达到 4 句时略微收紧句间距，保证视觉紧凑居中 */
+  .lyric-slide.dense-4 {
+    gap: 22px;
+  }
+
+  .stage [lang="ja-JP"] {font-family:"Times New Roman","Source Han Serif JP","Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",serif}
+  .stage [lang="ko-KR"] {font-family:"Times New Roman","Source Han Serif K","AppleMyungjo","Batang","Noto Serif CJK KR",serif}
+  .stage [lang="zh-CN"] {font-family:"Times New Roman","Source Han Serif SC Medium","Source Han Serif SC","Songti SC","Noto Serif CJK SC",serif}
+  .stage [lang="zh-TW"] {font-family:"Times New Roman","Source Han Serif TC Medium","Source Han Serif TC","Songti TC","Noto Serif CJK TC",serif}
+  .stage [lang="zh-HK"] {font-family:"Times New Roman","Source Han Serif HC Medium","Source Han Serif HC","Noto Serif CJK HK","Songti TC",serif}
+</style>
+</head>
+<body>
+  <div class="stage" id="stage"></div>
+
+  <script>
+    window.renderSlide = function(slide) {
+      document.documentElement.classList.remove('font-tc', 'font-hc');
+      if (slide && (slide.fontVariant === 'hc' || slide.fontVariant === 'hk')) {
+        document.documentElement.classList.add('font-hc');
+        document.documentElement.lang = 'zh-HK';
+      } else if (slide && slide.fontVariant === 'tc') {
+        document.documentElement.classList.add('font-tc');
+        document.documentElement.lang = 'zh-TW';
+      } else {
+        document.documentElement.lang = 'zh-CN';
+      }
+      const tags = {jp:'ja-JP', kr:'ko-KR', sc:'zh-CN', tc:'zh-TW', hc:'zh-HK', hk:'zh-HK'};
+      const sourceLang = (text, item) => tags[item?.sourceVariant || slide.sourceVariant] ||
+        (/[ぁ-ヿ]/u.test(text) ? tags.jp : /[가-힣ㄱ-ㆎᄀ-ᇿ]/u.test(text) ? tags.kr : tags[item?.fontVariant] || document.documentElement.lang);
+      const stage = document.getElementById('stage');
+      stage.innerHTML = '';
+
+      if (!slide || slide.type === 'blank') {
+        return;
+      }
+
+      if (slide.type === 'title') {
+        const wrap = document.createElement('div');
+        wrap.className = 'title-slide';
+
+        if (slide.titleEn) {
+          const el = document.createElement('div');
+          el.className = 'title-en';
+          el.lang = sourceLang(slide.titleEn);
+          el.textContent = slide.titleEn;
+          wrap.appendChild(el);
+        }
+        if (slide.titleZh) {
+          const el = document.createElement('div');
+          el.className = 'title-zh' + (!slide.titleEn ? ' title-zh-primary' : '');
+          el.textContent = slide.titleZh;
+          wrap.appendChild(el);
+        }
+        if (slide.show) {
+          const el = document.createElement('div');
+          el.className = 'title-show';
+          el.textContent = slide.show;
+          wrap.appendChild(el);
+        }
+        if (slide.cast) {
+          const el = document.createElement('div');
+          el.className = 'title-cast';
+          el.textContent = slide.cast;
+          wrap.appendChild(el);
+        }
+        stage.appendChild(wrap);
+        return;
+      }
+
+      if (slide.type === 'lyric') {
+        const lines = slide.lines || [];
+        const wrap = document.createElement('div');
+        wrap.className = 'lyric-slide' + (lines.length >= 4 ? ' dense-4' : '');
+
+        for (const item of lines) {
+          const couple = document.createElement('div');
+          couple.className = 'lyric-couple';
+
+          if (item.en) {
+            const enEl = document.createElement('div');
+            enEl.className = 'lyric-en';
+            enEl.lang = sourceLang(item.en,item);
+            enEl.textContent = item.en;
+            couple.appendChild(enEl);
+          }
+          if (item.zh) {
+            const zhEl = document.createElement('div');
+            zhEl.className = 'lyric-zh';
+            zhEl.lang = tags[item.fontVariant] || document.documentElement.lang;
+            zhEl.textContent = item.zh;
+            couple.appendChild(zhEl);
+          }
+          wrap.appendChild(couple);
+        }
+        stage.appendChild(wrap);
+      }
+    };
+  </script>
+</body>
+</html>

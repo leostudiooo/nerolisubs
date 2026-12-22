@@ -1,0 +1,14 @@
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+src-tauri/binaries/
+
+node_modules/
+*.bun-build
+.DS_Store
+.env*
+generator/.build_tmp/
+output/
+*.wav
+*.mp4

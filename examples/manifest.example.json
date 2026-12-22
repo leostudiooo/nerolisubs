@@ -1,0 +1,39 @@
+{
+  "title": "Demo",
+  "audio": "./demo.wav",
+  "output": "./output/demo.mp4",
+  "fontVariant": "sc",
+  "slides": [
+    {
+      "type": "title",
+      "titleZh": "示例",
+      "start": 0,
+      "id": "intro"
+    },
+    {
+      "type": "blank",
+      "start": 3,
+      "id": "gap"
+    },
+    {
+      "type": "lyric",
+      "start": 4,
+      "id": "song",
+      "lines": [
+        {
+          "en": "Good morning",
+          "zh": "早上好"
+        },
+        {
+          "en": "Hello",
+          "zh": "你好"
+        }
+      ]
+    },
+    {
+      "type": "blank",
+      "start": 10,
+      "id": "end"
+    }
+  ]
+}
