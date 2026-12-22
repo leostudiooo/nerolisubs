@@ -25,7 +25,6 @@ import {
   Keyboard,
   GripVertical,
   X,
-  Languages,
 } from "lucide-vue-next";
 import Timeline from "./Timeline.vue";
 import {
@@ -223,7 +222,7 @@ function groupSelection(split) {
   }
   const list = ids.map((i) => cues.value[i]);
   if (list.some((c) => c.type !== "lyric"))
-    return message("标题页不能参与分组");
+    return message("只能对普通字幕分组");
   save();
   let replacements;
   if (split)
@@ -330,6 +329,7 @@ function insert(c) {
 }
 function create(start, end, index = 0) {
   if (end - start < 50) return message("字幕至少需要 50 毫秒");
+  if (conflicts("lyric", start, end)) return message("请避开标题页和空白页");
   save();
   const lines = [...rows.value],
     text = lines.splice(index, 1)[0];
@@ -357,20 +357,42 @@ function create(start, end, index = 0) {
 function add(t = now.value, i = 0) {
   create(t, Math.min(t + 3000, duration.value), i);
 }
-function addTitle() {
-  const start = now.value;
+function pageEnd(start) {
+  return Math.min(
+    start + 3000,
+    duration.value,
+    cues.value.find((c) => c.end > start)?.start ?? Infinity,
+  );
+}
+function insertPage(type, start = now.value) {
+  modal.value = "";
+  const end = pageEnd(start);
+  if (end <= start) return message("请把播放头移到空白时段");
+  audio.pause();
   save();
-  insert({
-    type: "title",
-    start,
-    end: Math.min(start + 3000, duration.value || start + 3000),
-    titleEn: "",
-    titleZh: "",
-    show: "",
-    cast: "",
-  });
+  timelineFocus();
+  seek(start);
   tab.value = "轴";
-  nextTick(() => document.querySelector(".inspector textarea")?.focus());
+  insert(
+    type === "title"
+      ? { type, start, end, titleEn: "", titleZh: "", show: "", cast: "" }
+      : { type, start, end, lines: [] },
+  );
+  if (type === "title")
+    nextTick(() =>
+      document
+        .querySelector('.inspector textarea[placeholder="中文标题"]')
+        ?.focus(),
+    );
+}
+function conflicts(type, start, end, except) {
+  return cues.value.some(
+    (c) =>
+      c !== except &&
+      (type !== "lyric" || c.type !== "lyric") &&
+      start < c.end &&
+      end > c.start,
+  );
 }
 function resize(c, start, end) {
   if (
@@ -380,6 +402,8 @@ function resize(c, start, end) {
     end > duration.value
   )
     return message("请检查起止时间");
+  if (conflicts(c.type, start, end, c))
+    return message("标题页和空白页不能与其他内容重叠");
   save();
   Object.assign(c, { start, end, openEnd: false });
   delete c.lrcUntil;
@@ -481,6 +505,7 @@ async function loadAudio(file) {
 }
 async function files(list) {
   if (busy.value) return;
+  let importedAudio = false;
   busy.value = true;
   over.value = false;
   try {
@@ -491,6 +516,7 @@ async function files(list) {
         /^(wav|m4a|mp3|flac|ogg|aac|opus)$/.test(ext)
       ) {
         await loadAudio(file);
+        importedAudio = true;
         continue;
       }
       if (!["txt", "srt", "vtt", "lrc", "ass", "ssa", "json"].includes(ext))
@@ -524,6 +550,10 @@ async function files(list) {
       select(cues.value[0]);
       if (ext === "lrc")
         message("已导入 LRC · 单句最长 " + limit.value + " 秒，可在设置中调整");
+    }
+    if (importedAudio && !cues.value.some((c) => c.type === "title")) {
+      if (pageEnd(0) > 0) modal.value = "添加标题页？";
+      else message("片头已占用。留出空白后，可在字幕栏点 + 添加标题页");
     }
   } catch (e) {
     message(e.message);
@@ -731,10 +761,9 @@ onUnmounted(() => {
             @click="editing = !editing"
             ><Check v-if="editing" /><Pencil v-else
           /></v-btn>
-          <template v-else>
-            <v-btn icon title="添加字幕" @click="add()"><Plus /></v-btn>
-            <v-btn icon title="添加标题页" @click="addTitle()">T</v-btn>
-          </template>
+          <v-btn v-else icon title="添加字幕" @click="modal = '新增'"
+            ><Plus
+          /></v-btn>
         </nav>
         <textarea
           class="draft"
@@ -790,7 +819,12 @@ onUnmounted(() => {
             @click="pick(i, $event)"
           >
             <small>{{ stamp(c.start).slice(3) }}</small><span>{{
-              body(c) || "空字幕"
+              body(c) ||
+              (c.type === "title"
+                ? "标题页"
+                : c.type === "blank"
+                  ? "空白页"
+                  : "空字幕")
             }}</span
             ><small v-if="c.lines?.length > 1">组 · {{ c.lines.length }}</small>
           </button>
@@ -1022,7 +1056,33 @@ onUnmounted(() => {
           <div class="space" />
           <v-btn icon @click="modal = ''"><X /></v-btn>
         </div>
-        <template v-if="modal === '项目设置'">
+        <template v-if="modal === '添加标题页？'">
+          <p>
+            从片头开始，显示 {{ pageEnd(0) / 1000 }} 秒。稍后可在时间轴调整。
+          </p>
+          <div class="times">
+            <div class="space" />
+            <v-btn @click="modal = ''">跳过</v-btn>
+            <v-btn
+              variant="flat"
+              color="primary"
+              @click="insertPage('title', 0)"
+              >添加标题页</v-btn
+            >
+          </div>
+        </template>
+        <template v-else-if="modal === '新增'">
+          <v-btn
+            @click="
+              modal = '';
+              add();
+            "
+            >普通字幕</v-btn
+          >
+          <v-btn @click="insertPage('title')">标题页</v-btn>
+          <v-btn @click="insertPage('blank')">空白页</v-btn>
+        </template>
+        <template v-else-if="modal === '项目设置'">
           <label
             >导入与文稿语言<select v-model="mode">
               <option v-for="(label, k) in modes" :value="k">

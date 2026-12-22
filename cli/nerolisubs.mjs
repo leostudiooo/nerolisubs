@@ -65,7 +65,7 @@ Input: json srt vtt lrc ass ssa   Output: json srt vtt lrc`);
     titleEnd = 0;
   for (const [i, c] of cues.entries()) {
     if (
-      !body(c).trim() ||
+      (c.type !== "blank" && !body(c).trim()) ||
       (duration && c.end > duration) ||
       c.start < titleEnd ||
       (c.type === "title" && c.start < maxEnd)

@@ -203,7 +203,14 @@ function wheel(e) {
           :style="style(drag?.c === c ? drag : c)"
           @pointerdown.stop="down($event, c, 'move')"
         >
-          <i @pointerdown.stop="down($event, c, 'start')"></i>{{ body(c)
+          <i @pointerdown.stop="down($event, c, 'start')"></i
+          >{{
+            body(c) ||
+            (c.type === "title"
+              ? "标题页"
+              : c.type === "blank"
+                ? "空白页"
+                : "")
           }}<i @pointerdown.stop="down($event, c, 'end')"></i>
         </div>
         <div

@@ -99,8 +99,12 @@ export function parse(text, ext, mode, limit, total = 0) {
     meta = rest;
     slides.sort((a, b) => a.start - b.start);
     slides.forEach(({ start, end, type, ...s }, i) => {
-      if (type === "blank") return;
-      if (type !== "title" && (type !== "lyric" || !Array.isArray(s.lines)))
+      if (type === "blank" && end == null) return;
+      if (
+        type !== "blank" &&
+        type !== "title" &&
+        (type !== "lyric" || !Array.isArray(s.lines))
+      )
         throw Error("无法识别第 " + (i + 1) + " 页");
       const next = slides[i + 1];
       add(
@@ -111,7 +115,12 @@ export function parse(text, ext, mode, limit, total = 0) {
             ? Math.round(next.start * 1000)
             : total || Math.round(start * 1000) + 5000,
         "",
-        { ...s, type, openEnd: end == null && !next },
+        {
+          ...s,
+          ...(type === "blank" ? { lines: [] } : {}),
+          type,
+          openEnd: end == null && !next,
+        },
       );
     });
   } else if (ext === "lrc") {
@@ -183,6 +192,8 @@ export function serialize(cues, ext, meta, total) {
     }
     return JSON.stringify({ ...meta, slides }, null, 2);
   }
+  cues = cues.filter((c) => c.type !== "blank");
+  if (!cues.length) throw Error("没有可导出的字幕");
   const lrc = (t) => "[" + pad(Math.floor(t / 60000)) + stamp(t).slice(5) + "]";
   if (ext === "lrc")
     return cues

@@ -23,12 +23,27 @@ const page = await browser.newPage();
 page.setDefaultTimeout(4000);
 page.on("pageerror", (err) => console.error(err.message));
 try {
-  await page.goto("http://localhost:5178", { waitUntil: "networkidle" });
+  await page.goto(process.env.NEROLI_URL ?? "http://127.0.0.1:5178", {
+    waitUntil: "networkidle",
+  });
   const file = page.locator("input[type=file]");
   await file.setInputFiles(dir + "/sample.wav");
   await page.waitForFunction(() =>
     document.querySelector("em")?.innerText.includes("08.000"),
   );
+  await page.getByText("添加标题页", { exact: true }).click();
+  await page.waitForFunction(
+    () => document.activeElement.placeholder === "中文标题",
+  );
+  await page.getByPlaceholder("中文标题").fill("开场");
+  assert.equal(
+    await page.locator(".times input").nth(1).inputValue(),
+    "00:00:03.000",
+  );
+  await page.locator('[title="删除字幕"]').click();
+  await page.locator("nav button").first().click();
+  await file.setInputFiles(dir + "/sample.wav");
+  await page.getByText("跳过", { exact: true }).click();
   await page.locator(".draft").fill("第一句\n第二句\n第三句");
 
   const draft = page.locator(".draft");
@@ -131,6 +146,32 @@ try {
       t.includes("一\n二"),
     ),
   );
+  await file.setInputFiles([
+    {
+      name: "sample.wav",
+      mimeType: "audio/wav",
+      buffer: fs.readFileSync(dir + "/sample.wav"),
+    },
+    {
+      name: "intro.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          slides: [{ type: "title", start: 0, end: 1, titleZh: "已有标题" }],
+        }),
+      ),
+    },
+  ]);
+  await page.getByPlaceholder("中文标题").waitFor();
+  assert.equal(
+    await page.getByPlaceholder("中文标题").inputValue(),
+    "已有标题",
+  );
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await page.locator('[title="删除字幕"]').click();
+  await page.locator('[title="添加字幕"]').click();
+  await page.getByText("空白页", { exact: true }).click();
+  await page.locator(".clip").filter({ hasText: "空白页" }).waitFor();
 } finally {
   await page.screenshot({ path: dir + "/sample.png" });
   await browser.close();

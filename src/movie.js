@@ -11,13 +11,7 @@ import {
 import template from "../generator/template.html?raw";
 
 // Render the generator's actual DOM and CSS into a self-contained SVG image.
-async function createStage(
-  width,
-  height,
-  outputTarget,
-  stageWidth,
-  stageHeight,
-) {
+async function createStage(width, height, stageWidth, stageHeight) {
   const frame = document.createElement("iframe");
   frame.hidden = true;
   const loaded = new Promise((resolve) => (frame.onload = resolve));
@@ -82,7 +76,7 @@ async function createStage(
       const img = new Image();
       img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
       await img.decode();
-      ctx.drawImage(img, 0, 0);
+      ctx.drawImage(img, 0, 0, width, height);
     },
   };
 }
@@ -133,13 +127,7 @@ export async function renderMovie(
     ]),
   ].sort((a, b) => a - b);
   await document.fonts.ready;
-  const renderer = await createStage(
-    width,
-    height,
-    target,
-    stageWidth,
-    stageHeight,
-  );
+  const renderer = await createStage(width, height, stageWidth, stageHeight);
   await output.start();
   try {
     // Keep both tracks advancing concurrently to avoid muxer backpressure.
