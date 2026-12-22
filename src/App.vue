@@ -447,6 +447,7 @@ async function loadAudio(file) {
     );
   const url = URL.createObjectURL(file),
     old = audio.src;
+  mediaFile = file;
   audio.src = url;
   audio.load();
   if (old) URL.revokeObjectURL(old);
@@ -514,6 +515,36 @@ async function files(list) {
   } finally {
     busy.value = false;
     input.value.value = "";
+  }
+}
+let mediaFile;
+const rendering = ref(null);
+async function exportMovie() {
+  if (!mediaFile || rendering.value !== null) return;
+  rendering.value = 0;
+  audio.pause();
+  try {
+    const file = mediaFile;
+    const [items, settings] = JSON.parse(
+      JSON.stringify([cues.value, meta.value]),
+    );
+    const { renderMovie } = await import("./movie.js");
+    const blob = await renderMovie(
+      file,
+      items,
+      settings,
+      (n) => (rendering.value = n),
+    );
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (settings.title || "字幕") + ".mp4";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    modal.value = "";
+  } catch (e) {
+    message("MP4 导出失败 · " + e.message);
+  } finally {
+    rendering.value = null;
   }
 }
 function download(ext) {
@@ -654,7 +685,7 @@ onUnmounted(() => {
         variant="flat"
         color="primary"
         :disabled="!cues.length"
-        @click="modal = '导出字幕'"
+        @click="modal = '导出'"
         ><Download />导出</v-btn
       >
     </header>
@@ -1028,8 +1059,20 @@ onUnmounted(() => {
           <p>Esc　退出文稿编辑</p>
           <p>拖动字幕块移动整句，拖动两端微调时间。</p>
         </template>
-        <template v-else
-          ><v-btn
+        <template v-else>
+          <v-btn
+            color="primary"
+            :disabled="!total || rendering !== null"
+            @click="exportMovie"
+            >{{
+              rendering !== null
+                ? "正在生成 MP4 · " + rendering + "%"
+                : total
+                  ? "MP4 视频 · 1080 × 1920"
+                  : "MP4 · 请先导入音频"
+            }}</v-btn
+          >
+          <v-btn
             variant="tonal"
             v-for="(label, k) in {
               json: '生成器 JSON',
