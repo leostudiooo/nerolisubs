@@ -26,6 +26,7 @@ import {
   GripVertical,
   X,
 } from "lucide-vue-next";
+import Intro from "./Intro.vue";
 import Timeline from "./Timeline.vue";
 import {
   parse,
@@ -68,6 +69,19 @@ const input = ref(),
   toast = ref(""),
   over = ref(false),
   notice = ref(false);
+const introKey = "nerolisubs.intro.v1";
+function openIntro() {
+  audio.pause();
+  modal.value = "演示";
+  try {
+    localStorage.setItem(introKey, "seen");
+  } catch {}
+}
+onMounted(() => {
+  try {
+    if (!localStorage.getItem(introKey)) openIntro();
+  } catch {}
+});
 const past = ref([]),
   future = ref([]);
 const leftWidth = ref(
@@ -536,6 +550,7 @@ async function loadAudio(file) {
   timeline.value.reveal(0);
 }
 async function files(list) {
+  if (modal.value === "演示" && list.length) modal.value = "";
   if (busy.value) return;
   let importedAudio = false;
   busy.value = true;
@@ -1099,9 +1114,10 @@ onUnmounted(() => {
     <v-dialog
       :model-value="!!modal"
       @update:model-value="modal = ''"
-      max-width="460"
+      :max-width="modal === '演示' ? 720 : 460"
     >
-      <v-card rounded="xl" class="sheet">
+      <Intro v-if="modal === '演示'" @close="modal = ''" />
+      <v-card v-else rounded="xl" class="sheet">
         <div class="times">
           <h3>{{ modal }}</h3>
           <div class="space" />
@@ -1134,6 +1150,7 @@ onUnmounted(() => {
           <v-btn @click="insertPage('blank')">空白页</v-btn>
         </template>
         <template v-else-if="modal === '项目设置'">
+          <v-btn variant="tonal" @click="openIntro">重播打轴演示</v-btn>
           <label
             >导入与文稿语言<select v-model="mode">
               <option v-for="(label, k) in modes" :value="k">
