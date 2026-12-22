@@ -70,6 +70,35 @@ const input = ref(),
   notice = ref(false);
 const past = ref([]),
   future = ref([]);
+const leftWidth = ref(
+  Number(sessionStorage.getItem("neroli-left-width")) || 390,
+);
+const timelineHeight = ref(
+  Number(sessionStorage.getItem("neroli-timeline-height")) || 240,
+);
+const resizing = ref("");
+function startResize(kind, event) {
+  event.preventDefault();
+  resizing.value = kind;
+  document.body.classList.add("resizing");
+}
+function moveResize(event) {
+  if (!resizing.value) return;
+  if (resizing.value === "columns") {
+    leftWidth.value = Math.max(240, Math.min(580, event.clientX - 16));
+    sessionStorage.setItem("neroli-left-width", leftWidth.value);
+  } else {
+    timelineHeight.value = Math.max(
+      150,
+      Math.min(window.innerHeight * 0.55, window.innerHeight - event.clientY),
+    );
+    sessionStorage.setItem("neroli-timeline-height", timelineHeight.value);
+  }
+}
+function stopResize() {
+  resizing.value = "";
+  document.body.classList.remove("resizing");
+}
 
 const joins = ref([]),
   chosen = ref([]),
@@ -95,6 +124,9 @@ const preview = computed(() => {
       .map((g) => ({ type: "lyric", lines: draftLines(g) }));
   return chosen.value.map((i) => cues.value[i]).filter(Boolean);
 });
+const nextCueText = computed(() =>
+  pending.value && rows.value[1] ? rows.value[1] : "",
+);
 function timelineFocus() {
   view.value = "time";
   chosen.value = [];
@@ -684,13 +716,17 @@ const events = {
   blur: finish,
   beforeunload: leave,
 };
-onMounted(() =>
-  Object.entries(events).forEach(([k, f]) => window.addEventListener(k, f)),
-);
+onMounted(() => {
+  Object.entries(events).forEach(([k, f]) => window.addEventListener(k, f));
+  window.addEventListener("pointermove", moveResize);
+  window.addEventListener("pointerup", stopResize);
+});
 onUnmounted(() => {
   audio.pause();
   URL.revokeObjectURL(audio.src);
   Object.entries(events).forEach(([k, f]) => window.removeEventListener(k, f));
+  window.removeEventListener("pointermove", moveResize);
+  window.removeEventListener("pointerup", stopResize);
 });
 </script>
 <template>
@@ -738,7 +774,7 @@ onUnmounted(() => {
         ><Download />导出</v-btn
       >
     </header>
-    <main>
+    <main :style="{ '--sidebar-width': leftWidth + 'px' }">
       <section>
         <nav>
           <button
@@ -830,6 +866,11 @@ onUnmounted(() => {
           </button>
         </div>
       </section>
+      <div
+        class="pane-resizer"
+        title="拖动调整文稿栏宽度"
+        @pointerdown="startResize('columns', $event)"
+      />
       <article>
         <div class="stage">
           <button
@@ -893,6 +934,10 @@ onUnmounted(() => {
             <small v-if="!pending && !preview.length && !playing">{{
               total ? "等待字幕" : "点击导入音频"
             }}</small>
+          </div>
+          <div v-if="nextCueText" class="next-cue" aria-live="polite">
+            <small>下一组</small>
+            <span>{{ nextCueText }}</span>
           </div>
         </div>
         <div
@@ -1018,7 +1063,13 @@ onUnmounted(() => {
         @change="$event.target.blur()"
       /><Plus />
     </footer>
+    <div
+      class="timeline-resizer"
+      title="拖动调整时间轴高度"
+      @pointerdown="startResize('timeline', $event)"
+    />
     <Timeline
+      :style="{ '--timeline-height': timelineHeight + 'px' }"
       @pointerdown.capture="timelineFocus"
       @focusin="timelineFocus"
       tabindex="0"
