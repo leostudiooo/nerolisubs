@@ -27,7 +27,7 @@ function targetAt(time) {
       : time < 4800
         ? document.querySelector(".draft")
         : time < 14900
-          ? document.querySelector("canvas")
+          ? document.querySelector(".track canvas")
           : buttons.find((b) => b.textContent.includes("导出"));
   if (!el) return;
   const r = el.getBoundingClientRect();

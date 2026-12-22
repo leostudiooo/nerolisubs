@@ -528,3 +528,40 @@ footer select {
   border: 0;
   cursor: pointer;
 }
+
+.layout-bar {
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  gap: 12px;
+  min-height: 40px;
+  font-size: 13px;
+}
+.layout-bar select {
+  color: inherit;
+  cursor: pointer;
+  appearance: auto;
+  max-width: 48%;
+}
+.layout-bar span {
+  margin-left: auto;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.layout-bar .v-switch {
+  flex: 0 0 auto;
+}
+.layout-bar .v-label {
+  font-size: 13px;
+}
+.preview canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+@media (max-width: 480px) {
+  .layout-bar span {
+    display: none;
+  }
+}

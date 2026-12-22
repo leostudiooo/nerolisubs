@@ -79,6 +79,7 @@ function openIntro() {
   if (!introActive.value) {
     introBackup = {
       cues: cues.value,
+      orientation: orientation.value,
       zoom: zoom.value,
       draft: draft.value,
       joins: [...joins.value],
@@ -102,6 +103,7 @@ function openIntro() {
     meta.value = { ...defaults };
     total.value = 0;
     peaks.value = null;
+    orientation.value = "portrait";
     zoom.value = Math.min(75, innerWidth / 13);
     now.value = 0;
     name.value = "";
@@ -214,6 +216,7 @@ function closeIntro() {
   if (!introBackup) return;
   const b = introBackup;
   introBackup = null;
+  orientation.value = b.orientation;
   zoom.value = b.zoom;
   cues.value = b.cues;
   draft.value = b.draft;
@@ -763,8 +766,19 @@ async function files(list) {
 }
 let mediaFile;
 const rendering = ref(null);
-const ledStretch = ref(false);
-async function exportMovie(target = "portrait", venueStretch = false) {
+import { layouts } from "./stage";
+const orientation = ref("portrait"),
+  ledStretch = ref(false);
+const target = computed(() =>
+  introActive.value
+    ? "portrait"
+    : orientation.value === "landscape" && ledStretch.value
+      ? "led"
+      : orientation.value,
+);
+const layout = computed(() => layouts[target.value]);
+async function exportMovie() {
+  const outputTarget = target.value;
   if (!mediaFile || rendering.value !== null) return;
   rendering.value = -1;
   audio.pause();
@@ -779,9 +793,7 @@ async function exportMovie(target = "portrait", venueStretch = false) {
       items,
       settings,
       (n) => (rendering.value = n),
-      target === "landscape" && (venueStretch || ledStretch.value)
-        ? "led"
-        : target,
+      outputTarget,
     );
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -1063,6 +1075,27 @@ onUnmounted(() => {
         @pointerdown="startResize('columns', $event)"
       />
       <article>
+        <div class="layout-bar">
+          <select
+            v-model="orientation"
+            aria-label="画面版式"
+            :disabled="rendering !== null"
+            @change="$event.target.blur()"
+          >
+            <option value="portrait">竖屏 · 焦廷标馆</option>
+            <option value="landscape">横屏 · 演奏厅</option>
+          </select>
+          <v-switch
+            v-if="orientation === 'landscape'"
+            v-model="ledStretch"
+            :disabled="rendering !== null"
+            label="LED 拉伸"
+            title="3200 × 1520 排版，拉伸至 1920 × 1080"
+            hide-details
+            density="compact"
+          />
+          <span>{{ layout.width }} × {{ layout.height }}</span>
+        </div>
         <div class="stage">
           <button
             class="empty"
@@ -1086,7 +1119,13 @@ onUnmounted(() => {
             <b>{{ busy ? "正在读取音频…" : "拖入音频，开始打轴" }}</b>
             <span>或点击选择音频、字幕与文稿</span>
           </button>
-          <Stage v-else :items="preview" :meta="meta" />
+          <Stage
+            v-else
+            :key="target"
+            :layout="layout"
+            :items="preview"
+            :meta="meta"
+          />
           <div v-if="nextCueText" class="next-cue" aria-live="polite">
             <small>下一组</small>
             <span>{{ nextCueText }}</span>
@@ -1361,38 +1400,17 @@ onUnmounted(() => {
                 : "正在生成 MP4 · " + rendering + "%"
               : "MP4 · 请先导入音频"
           }}</v-btn>
-          <template v-else>
-            <v-btn
-              color="primary"
-              variant="tonal"
-              @click="exportMovie('portrait')"
-              >MP4 竖屏 · 1080 × 1920</v-btn
-            >
-            <v-btn
-              color="primary"
-              variant="tonal"
-              @click="exportMovie('portrait')"
-              >焦廷标馆</v-btn
-            >
-            <v-btn
-              color="primary"
-              variant="tonal"
-              @click="exportMovie('landscape')"
-              >MP4 横屏 · 1920 × 1080</v-btn
-            >
-            <v-btn
-              color="primary"
-              variant="tonal"
-              @click="exportMovie('landscape', true)"
-              >演奏厅</v-btn
-            >
-            <v-switch
-              v-model="ledStretch"
-              label="舞台 LED 比例拉伸 · 3200 × 1520 → 1920 × 1080"
-              hide-details
-              density="compact"
-            />
-          </template>
+          <v-btn v-else color="primary" variant="tonal" @click="exportMovie"
+            >MP4
+            {{
+              target === "portrait"
+                ? "竖屏"
+                : target === "led"
+                  ? "横屏 · LED 拉伸"
+                  : "横屏"
+            }}
+            · {{ layout.width }} × {{ layout.height }}</v-btn
+          >
           <v-btn
             variant="tonal"
             v-for="(label, k) in {

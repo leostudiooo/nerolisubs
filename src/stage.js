@@ -85,11 +85,13 @@ function paintLineBoxes(ctx, el) {
   }
   flush();
 }
+export const layouts = {
+  portrait: { width: 1080, height: 1920 },
+  landscape: { width: 1920, height: 1080 },
+  led: { width: 1920, height: 1080, stageWidth: 3200, stageHeight: 1520 },
+};
 export async function createStage(
-  width,
-  height,
-  stageWidth,
-  stageHeight,
+  { width, height, stageWidth = width, stageHeight = height },
   host,
 ) {
   const frame = document.createElement("iframe");
@@ -101,12 +103,6 @@ export async function createStage(
     stageHeight +
     "px;border:none;pointer-events:none";
   frame.setAttribute("aria-hidden", "true");
-  if (host) {
-    frame.title = "侧屏预览";
-    frame.style.cssText =
-      "position:absolute;left:50%;top:50%;width:1080px;height:1920px;transform:scale(0);border:0;pointer-events:none";
-    frame.tabIndex = -1;
-  }
   const loaded = new Promise((resolve) => (frame.onload = resolve));
   frame.srcdoc = template.replace(
     "</head>",
@@ -121,15 +117,19 @@ export async function createStage(
   style.id = "fonts";
   doc.head.append(style);
   const surface = doc.createElement("canvas");
-  if (!host) {
-    surface.width = stageWidth;
-    surface.height = stageHeight;
-  }
+  surface.width = stageWidth;
+  surface.height = stageHeight;
   const brush = surface.getContext("2d");
   return {
     frame,
-    render(items, meta) {
+    async preview(ctx, items, meta, current) {
       renderBlocks(frame, stage, items, meta);
+      const update = fontCSS(stage);
+      await draw(ctx, current);
+      const css = await update;
+      if (!current() || style.textContent === css) return;
+      style.textContent = css;
+      await draw(ctx, current);
     },
     async prepare(items, meta) {
       const target = doc.createElement("div");
@@ -143,18 +143,21 @@ export async function createStage(
     },
     remove: () => frame.remove(),
     async paint(ctx, items, meta) {
-      ctx.fillStyle = "black";
-      ctx.fillRect(0, 0, width, height);
-      if (!items.length) return;
       renderBlocks(frame, stage, items, meta);
-      stage.getBoundingClientRect();
-      await doc.fonts.ready;
-      brush.clearRect(0, 0, stageWidth, stageHeight);
-      for (const el of stage.querySelectorAll(
-        ".lyric-en,.lyric-zh,.title-slide > div",
-      ))
-        paintLineBoxes(brush, el);
-      ctx.drawImage(surface, 0, 0, width, height);
+      await draw(ctx);
     },
   };
+  async function draw(ctx, current = () => true) {
+    stage.getBoundingClientRect();
+    await doc.fonts.ready;
+    if (!current()) return;
+    ctx.fillStyle = "black";
+    ctx.fillRect(0, 0, width, height);
+    brush.clearRect(0, 0, stageWidth, stageHeight);
+    for (const el of stage.querySelectorAll(
+      ".lyric-en,.lyric-zh,.title-slide > div",
+    ))
+      paintLineBoxes(brush, el);
+    ctx.drawImage(surface, 0, 0, width, height);
+  }
 }

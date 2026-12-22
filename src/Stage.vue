@@ -1,43 +1,39 @@
 <script setup>
-import { onMounted, onUnmounted, ref, watchEffect, shallowRef } from "vue";
+import { onMounted, onUnmounted, ref, watch, shallowRef, computed } from "vue";
 import { createStage } from "./stage";
-import { fontCSS } from "./fonts";
-const props = defineProps(["items", "meta"]);
+const props = defineProps(["items", "meta", "layout"]);
 const host = ref(),
+  canvas = ref(),
   renderer = shallowRef();
-let observer,
-  dead = false;
+let dead = false;
 onMounted(async () => {
-  const r = await createStage(1080, 1920, 1080, 1920, host.value);
+  const r = await createStage(props.layout, host.value);
   if (dead) return r.remove();
   renderer.value = r;
-  observer = new ResizeObserver(() => {
-    const el = host.value;
-    if (el)
-      r.frame.style.transform =
-        "translate(-50%,-50%) scale(" +
-        Math.min(el.clientWidth / 1080, el.clientHeight / 1920) +
-        ")";
-  });
-  observer.observe(host.value);
 });
-watchEffect((cleanup) => {
-  const r = renderer.value;
+// Ignore playback ticks until the visible content changes.
+const content = computed(() => JSON.stringify([props.items, props.meta]));
+watch([renderer, content], ([r], _, cleanup) => {
   if (!r) return;
   let stale = false;
   cleanup(() => (stale = true));
-  r.render(props.items, props.meta);
-  const doc = r.frame.contentDocument;
-  fontCSS(doc.getElementById("stage"))
-    .then((css) => {
-      if (!stale) doc.querySelector("#fonts").textContent = css;
-    })
-    .catch(() => {});
+  const ctx = canvas.value.getContext("2d", { alpha: false });
+  r.preview(ctx, props.items, props.meta, () => !dead && !stale).catch((e) => {
+    if (!stale) console.warn(e);
+  });
 });
 onUnmounted(() => {
   dead = true;
-  observer?.disconnect();
   renderer.value?.remove();
 });
 </script>
-<template><div ref="host" class="preview"></div></template>
+<template>
+  <div ref="host" class="preview">
+    <canvas
+      ref="canvas"
+      :width="layout.width"
+      :height="layout.height"
+      aria-label="侧屏预览"
+    />
+  </div>
+</template>

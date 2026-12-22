@@ -93,7 +93,7 @@ try {
   await page.keyboard.up("k");
   await page.keyboard.press("Space");
   assert.equal(await page.locator(".clip").count(), 2);
-  const rect = await page.locator("canvas").boundingBox();
+  const rect = await page.locator(".track canvas").boundingBox();
   await page.mouse.move(200, rect.y + 30);
   await page.mouse.down();
   await page.mouse.move(350, rect.y + 30, { steps: 6 });
@@ -111,7 +111,7 @@ try {
   assert.equal(await items.count(), 3);
   await items.last().click();
   assert.equal(await preview(), "第三句");
-  await page.locator("canvas").click({ position: { x: 12, y: 20 } });
+  await page.locator(".track canvas").click({ position: { x: 12, y: 20 } });
   assert.equal(await preview(), "第一句");
   await page.locator('[title="语言与设置"]').click();
   await page.getByText("完成", { exact: true }).click();

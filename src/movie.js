@@ -8,7 +8,7 @@ import {
   canEncodeVideo,
 } from "mediabunny";
 
-import { createStage } from "./stage";
+import { createStage, layouts } from "./stage";
 export async function renderMovie(
   file,
   cues,
@@ -16,10 +16,7 @@ export async function renderMovie(
   progress,
   target = "portrait",
 ) {
-  const [width, height] =
-    target === "landscape" || target === "led" ? [1920, 1080] : [1080, 1920];
-  const [stageWidth, stageHeight] =
-    target === "led" ? [3200, 1520] : [width, height];
+  const { width, height } = layouts[target];
   const buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
     await file.arrayBuffer(),
   );
@@ -68,7 +65,7 @@ export async function renderMovie(
     ]),
   ].sort((a, b) => a - b);
   await document.fonts.ready;
-  const renderer = await createStage(width, height, stageWidth, stageHeight);
+  const renderer = await createStage(layouts[target]);
   try {
     await renderer.prepare(cues, meta);
     progress(0);
