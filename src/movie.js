@@ -9,15 +9,16 @@ import {
 } from "mediabunny";
 
 import template from "../generator/template.html?raw";
-const width = 1080,
-  height = 1920;
 
 // Render the generator's actual DOM and CSS into a self-contained SVG image.
-async function createStage() {
+async function createStage(width, height) {
   const frame = document.createElement("iframe");
   frame.hidden = true;
   const loaded = new Promise((resolve) => (frame.onload = resolve));
-  frame.srcdoc = template;
+  frame.srcdoc = template.replace(
+    "</head>",
+    `<style>html, body, .stage {width:${width}px;height:${height}px}</style></head>`,
+  );
   document.body.append(frame);
   await loaded;
   const doc = frame.contentDocument;
@@ -64,7 +65,11 @@ async function createStage() {
       flush();
       const markup = new XMLSerializer().serializeToString(snapshot);
       const svg =
-        '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><foreignObject width="100%" height="100%">' +
+        '<svg xmlns="http://www.w3.org/2000/svg" width="' +
+        width +
+        '" height="' +
+        height +
+        '"><foreignObject width="100%" height="100%">' +
         markup +
         "</foreignObject></svg>";
       const img = new Image();
@@ -75,7 +80,14 @@ async function createStage() {
   };
 }
 
-export async function renderMovie(file, cues, meta, progress) {
+export async function renderMovie(
+  file,
+  cues,
+  meta,
+  progress,
+  landscape = false,
+) {
+  const [width, height] = landscape ? [1920, 1080] : [1080, 1920];
   const buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
     await file.arrayBuffer(),
   );
@@ -111,7 +123,7 @@ export async function renderMovie(file, cues, meta, progress) {
     ]),
   ].sort((a, b) => a - b);
   await document.fonts.ready;
-  const renderer = await createStage();
+  const renderer = await createStage(width, height);
   await output.start();
   try {
     // Keep both tracks advancing concurrently to avoid muxer backpressure.

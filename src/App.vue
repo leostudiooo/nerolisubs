@@ -519,7 +519,7 @@ async function files(list) {
 }
 let mediaFile;
 const rendering = ref(null);
-async function exportMovie() {
+async function exportMovie(landscape) {
   if (!mediaFile || rendering.value !== null) return;
   rendering.value = 0;
   audio.pause();
@@ -534,6 +534,7 @@ async function exportMovie() {
       items,
       settings,
       (n) => (rendering.value = n),
+      landscape,
     );
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -1060,18 +1061,19 @@ onUnmounted(() => {
           <p>拖动字幕块移动整句，拖动两端微调时间。</p>
         </template>
         <template v-else>
-          <v-btn
-            color="primary"
-            :disabled="!total || rendering !== null"
-            @click="exportMovie"
-            >{{
-              rendering !== null
-                ? "正在生成 MP4 · " + rendering + "%"
-                : total
-                  ? "MP4 视频 · 1080 × 1920"
-                  : "MP4 · 请先导入音频"
-            }}</v-btn
-          >
+          <v-btn v-if="!total || rendering !== null" disabled>{{
+            rendering !== null
+              ? "正在生成 MP4 · " + rendering + "%"
+              : "MP4 · 请先导入音频"
+          }}</v-btn>
+          <template v-else>
+            <v-btn color="primary" variant="tonal" @click="exportMovie(false)"
+              >MP4 竖屏 · 1080 × 1920</v-btn
+            >
+            <v-btn color="primary" variant="tonal" @click="exportMovie(true)"
+              >MP4 横屏 · 1920 × 1080</v-btn
+            >
+          </template>
           <v-btn
             variant="tonal"
             v-for="(label, k) in {
