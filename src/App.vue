@@ -707,9 +707,6 @@ onUnmounted(() => {
             <small>{{ t === "稿" ? rows.length : cues.length }}</small>
           </button>
           <div class="space" />
-          <v-btn icon title="语言与字形" @click="modal = '项目设置'"
-            ><Languages
-          /></v-btn>
           <v-btn
             v-if="tab === '稿'"
             icon
