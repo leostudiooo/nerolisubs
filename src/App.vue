@@ -357,6 +357,21 @@ function create(start, end, index = 0) {
 function add(t = now.value, i = 0) {
   create(t, Math.min(t + 3000, duration.value), i);
 }
+function addTitle() {
+  const start = now.value;
+  save();
+  insert({
+    type: "title",
+    start,
+    end: Math.min(start + 3000, duration.value || start + 3000),
+    titleEn: "",
+    titleZh: "",
+    show: "",
+    cast: "",
+  });
+  tab.value = "轴";
+  nextTick(() => document.querySelector(".inspector textarea")?.focus());
+}
 function resize(c, start, end) {
   if (
     !Number.isFinite(start + end) ||
@@ -716,7 +731,10 @@ onUnmounted(() => {
             @click="editing = !editing"
             ><Check v-if="editing" /><Pencil v-else
           /></v-btn>
-          <v-btn v-else icon title="添加字幕" @click="add()"><Plus /></v-btn>
+          <template v-else>
+            <v-btn icon title="添加字幕" @click="add()"><Plus /></v-btn>
+            <v-btn icon title="添加标题页" @click="addTitle()">T</v-btn>
+          </template>
         </nav>
         <textarea
           class="draft"
