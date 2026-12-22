@@ -8,79 +8,7 @@ import {
   canEncodeVideo,
 } from "mediabunny";
 
-import template from "../generator/template.html?raw";
-
-// Render the generator's actual DOM and CSS into a self-contained SVG image.
-async function createStage(width, height, stageWidth, stageHeight) {
-  const frame = document.createElement("iframe");
-  frame.hidden = true;
-  const loaded = new Promise((resolve) => (frame.onload = resolve));
-  frame.srcdoc = template.replace(
-    "</head>",
-    `<style>html, body, .stage {width:${stageWidth}px;height:${stageHeight}px}
-    </style></head>`,
-  );
-  document.body.append(frame);
-  await loaded;
-  const doc = frame.contentDocument;
-  const stage = doc.getElementById("stage");
-  const snapshot = doc.documentElement.cloneNode(true);
-  snapshot.querySelector("script").remove();
-  const stageTarget = snapshot.querySelector("#stage");
-  stageTarget.style.gap = "26px";
-  return {
-    remove: () => frame.remove(),
-    async paint(ctx, items, meta) {
-      ctx.fillStyle = "black";
-      ctx.fillRect(0, 0, width, height);
-      if (!items.length) return;
-      stageTarget.replaceChildren();
-      let lyrics = [];
-      function render(slide) {
-        frame.contentWindow.renderSlide(slide);
-        const block = stage.firstElementChild?.cloneNode(true);
-        if (!block) return;
-        block.style.flexShrink = "0";
-        block.lang = doc.documentElement.lang;
-        stageTarget.append(block);
-      }
-      function flush() {
-        if (lyrics.length) render({ ...meta, type: "lyric", lines: lyrics });
-        lyrics = [];
-      }
-      for (const c of items) {
-        if (c.type === "title") {
-          flush();
-          render({ ...meta, ...c });
-        } else
-          for (const line of c.lines) {
-            lyrics.push({
-              ...line,
-              sourceVariant:
-                line.sourceVariant || c.sourceVariant || meta.sourceVariant,
-              fontVariant:
-                line.fontVariant || c.fontVariant || meta.fontVariant,
-            });
-          }
-      }
-      flush();
-      const markup = new XMLSerializer().serializeToString(snapshot);
-      const svg =
-        '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-        stageWidth +
-        '" height="' +
-        stageHeight +
-        '"><foreignObject width="100%" height="100%">' +
-        markup +
-        "</foreignObject></svg>";
-      const img = new Image();
-      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-      await img.decode();
-      ctx.drawImage(img, 0, 0, width, height);
-    },
-  };
-}
-
+import { createStage } from "./stage";
 export async function renderMovie(
   file,
   cues,
@@ -114,7 +42,20 @@ export async function renderMovie(
     format: new Mp4OutputFormat(),
     target: new BufferTarget(),
   });
-  const video = new CanvasSource(canvas, { codec: "avc", bitrate: 4000000 });
+  const bitrate = 4000000;
+  const hardwareAcceleration = (await canEncodeVideo("avc", {
+    width,
+    height,
+    bitrate,
+    hardwareAcceleration: "prefer-hardware",
+  }).catch(() => false))
+    ? "prefer-hardware"
+    : "no-preference";
+  const video = new CanvasSource(canvas, {
+    codec: "avc",
+    bitrate,
+    hardwareAcceleration,
+  });
   const sound = new AudioBufferSource({ codec: "aac", bitrate: 192000 });
   output.addVideoTrack(video);
   output.addAudioTrack(sound);
@@ -128,8 +69,10 @@ export async function renderMovie(
   ].sort((a, b) => a - b);
   await document.fonts.ready;
   const renderer = await createStage(width, height, stageWidth, stageHeight);
-  await output.start();
   try {
+    await renderer.prepare(cues, meta);
+    progress(0);
+    await output.start();
     // Keep both tracks advancing concurrently to avoid muxer backpressure.
     async function frames() {
       for (let i = 0; i < times.length - 1; i++) {

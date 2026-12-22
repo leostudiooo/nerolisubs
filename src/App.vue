@@ -70,12 +70,166 @@ const input = ref(),
   over = ref(false),
   notice = ref(false);
 const introKey = "nerolisubs.intro.v1";
+const introActive = ref(false);
+let introBackup;
 function openIntro() {
+  finish();
   audio.pause();
-  modal.value = "演示";
+  modal.value = "";
+  if (!introActive.value) {
+    introBackup = {
+      cues: cues.value,
+      zoom: zoom.value,
+      draft: draft.value,
+      joins: [...joins.value],
+      mode: mode.value,
+      limit: limit.value,
+      meta: JSON.parse(JSON.stringify(meta.value)),
+      total: total.value,
+      peaks: peaks.value,
+      now: now.value,
+      name: name.value,
+      tab: tab.value,
+      view: view.value,
+      chosen: [...chosen.value],
+      selected: selected.value,
+      editing: editing.value,
+    };
+    cues.value = [];
+    draft.value = "";
+    joins.value = [];
+    mode.value = "en-zh";
+    meta.value = { ...defaults };
+    total.value = 0;
+    peaks.value = null;
+    zoom.value = Math.min(75, innerWidth / 13);
+    now.value = 0;
+    name.value = "";
+    tab.value = "稿";
+    view.value = "time";
+    chosen.value = [];
+    selected.value = null;
+    editing.value = true;
+    introActive.value = true;
+  }
   try {
     localStorage.setItem(introKey, "seen");
   } catch {}
+}
+const song = [
+  {
+    type: "title",
+    titleEn: "The Last Train",
+    titleZh: "末班车",
+    start: 0,
+    end: 4100,
+  },
+  {
+    type: "lyric",
+    start: 4100,
+    end: 7300,
+    lines: [
+      { en: "Keep the porch light on", zh: "为我留一盏灯" },
+      { en: "Till I come home", zh: "等我回家" },
+    ],
+  },
+  {
+    type: "lyric",
+    start: 7300,
+    end: 9500,
+    lines: [{ en: "Let the last train roll", zh: "让末班车驶过" }],
+  },
+  {
+    type: "lyric",
+    start: 10800,
+    end: 13100,
+    lines: [{ en: "I’ll walk the river road", zh: "我沿河走回家" }],
+  },
+];
+function getPeaks(data) {
+  const wave = new Float32Array(Math.ceil(data.length / 100));
+  for (let i = 0; i < data.length; i++)
+    wave[Math.floor(i / 100)] = Math.max(
+      wave[Math.floor(i / 100)],
+      Math.abs(data[i]),
+    );
+  return wave;
+}
+let music;
+function musicPeaks() {
+  const data = new Float32Array(14 * 24000);
+  const melody = [
+    48, 55, 60, 64, 62, 55, 53, 60, 65, 69, 67, 64, 62, 60, 55, 59, 62, 67, 64,
+    55, 50, 57, 60, 64, 62, 60, 48,
+  ];
+  melody.forEach((note, i) => {
+    const start = i * 12000 + Math.round(700 * Math.sin(i * 17));
+    const amp =
+      (i < 8 || i === 19 || i === 20 ? 0.14 : 0.36) *
+      (1 + 0.28 * Math.cos(i * 13));
+    for (let j = 0; j < 36000 && start + j < data.length; j++) {
+      const t = j / 24000,
+        x = t * 2 * Math.PI * 440 * 2 ** ((note - 69) / 12);
+      data[start + j] +=
+        amp *
+        Math.min(1, t * 90) *
+        Math.exp(-t * (2 + (i % 4))) *
+        (Math.sin(x) + 0.45 * Math.sin(2.003 * x) + 0.24 * Math.cos(0.501 * x));
+    }
+  });
+  return getPeaks(data);
+}
+let lastPhase;
+function introTime(t) {
+  if (!introActive.value) return;
+  total.value = t >= 1800 ? 14000 : 0;
+  name.value = total.value ? "末班车.wav" : "";
+  peaks.value = total.value ? (music ??= musicPeaks()) : null;
+  now.value = Math.max(0, Math.min(13999, Math.round(t - 1800)));
+  const phase = [1800, 3900, 5900, 9100, 11300, 12600, 14900].filter(
+    (x) => t >= x,
+  ).length;
+  if (lastPhase === phase) return;
+  lastPhase = phase;
+  const done = song.filter((c) => c.end <= now.value).length;
+  const left = Math.max(1, done);
+  draft.value = t >= 3900 ? song.slice(left).map(body).join("\n") : "";
+  joins.value = t >= 3900 && left === 1 ? [1] : [];
+  editing.value = t < 5900;
+  cues.value = total.value ? song.slice(0, left) : [];
+  const c = song[left];
+  pending.value =
+    c && now.value >= c.start
+      ? {
+          start: c.start,
+          key: left === 1 ? "KeyJ" : left === 2 ? "KeyK" : "drag",
+          text: body(c),
+        }
+      : null;
+}
+function closeIntro() {
+  lastPhase = undefined;
+  introActive.value = false;
+  pending.value = null;
+  if (!introBackup) return;
+  const b = introBackup;
+  introBackup = null;
+  zoom.value = b.zoom;
+  cues.value = b.cues;
+  draft.value = b.draft;
+  joins.value = b.joins;
+  mode.value = b.mode;
+  limit.value = b.limit;
+  meta.value = b.meta;
+  total.value = b.total;
+  peaks.value = b.peaks;
+  now.value = b.now;
+  name.value = b.name;
+  tab.value = b.tab;
+  view.value = b.view;
+  chosen.value = b.chosen;
+  selected.value = b.selected;
+  editing.value = b.editing;
 }
 onMounted(() => {
   try {
@@ -130,6 +284,8 @@ const groups = computed(() => {
 const rows = computed(() => groups.value.map((g) => g.parts.join("\n")));
 const draftLines = (g) => g.parts.flatMap((text) => pairs(text, mode.value));
 const preview = computed(() => {
+  if (pending.value && groups.value.length)
+    return [{ type: "lyric", lines: draftLines(groups.value[0]) }];
   if (view.value === "time") return active.value;
   if (view.value === "稿")
     return chosen.value
@@ -322,7 +478,8 @@ const modes = {
   "zh-en": "中文 + 外文",
 };
 import { toRaw } from "vue";
-import { sourceLanguage } from "./formats.js";
+import Stage from "./Stage.vue";
+import { progress } from "./fonts";
 const fonts = {
   sc: "简体中文",
   tc: "繁體中文 · 台湾",
@@ -496,6 +653,7 @@ function skip(dir) {
 }
 let frame;
 function sync() {
+  if (introActive.value) return;
   now.value = Math.round(audio.currentTime * 1000);
   if (!audio.paused) frame = requestAnimationFrame(sync);
 }
@@ -523,13 +681,7 @@ async function loadAudio(file) {
   audio.pause();
   const ctx = new OfflineAudioContext(1, 1, 24000);
   const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
-  const data = decoded.getChannelData(0),
-    wave = new Float32Array(Math.ceil(data.length / 100));
-  for (let i = 0; i < data.length; i++)
-    wave[Math.floor(i / 100)] = Math.max(
-      wave[Math.floor(i / 100)],
-      Math.abs(data[i]),
-    );
+  const wave = getPeaks(decoded.getChannelData(0));
   const url = URL.createObjectURL(file),
     old = audio.src;
   mediaFile = file;
@@ -550,7 +702,7 @@ async function loadAudio(file) {
   timeline.value.reveal(0);
 }
 async function files(list) {
-  if (modal.value === "演示" && list.length) modal.value = "";
+  if (introActive.value && list.length) closeIntro();
   if (busy.value) return;
   let importedAudio = false;
   busy.value = true;
@@ -614,7 +766,7 @@ const rendering = ref(null);
 const ledStretch = ref(false);
 async function exportMovie(target = "portrait", venueStretch = false) {
   if (!mediaFile || rendering.value !== null) return;
-  rendering.value = 0;
+  rendering.value = -1;
   audio.pause();
   try {
     const file = mediaFile;
@@ -659,6 +811,7 @@ function download(ext) {
   }
 }
 function finish(at) {
+  if (introActive.value) return;
   if (!pending.value) return;
   const start = pending.value.start;
   pending.value = null;
@@ -668,6 +821,10 @@ function finish(at) {
   );
 }
 function key(e) {
+  if (introActive.value) {
+    if (e.code === "Escape") closeIntro();
+    return;
+  }
   if (
     !modal.value &&
     !e.isComposing &&
@@ -723,7 +880,12 @@ function release(e) {
   if (pending.value?.key === e.code) finish();
 }
 function leave(e) {
-  if (draft.value || cues.value.length) e.preventDefault();
+  if (
+    introActive.value
+      ? introBackup?.draft || introBackup?.cues.length
+      : draft.value || cues.value.length
+  )
+    e.preventDefault();
 }
 const events = {
   keydown: key,
@@ -758,7 +920,21 @@ onUnmounted(() => {
       accept="audio/*,.lrc,.json,.txt,.srt,.vtt,.ssa,.ass"
       @change="files(input.files)"
     />
-    <header>
+    <div
+      class="font-status"
+      role="status"
+      v-if="progress.done < progress.total || progress.failed"
+    >
+      <template v-if="progress.done < progress.total"
+        >加载字体 {{ progress.done }} / {{ progress.total }}
+        <progress
+          aria-label="加载字体"
+          :value="progress.done"
+          :max="progress.total"
+      /></template>
+      <template v-else>字体加载失败，预览暂用系统字体</template>
+    </div>
+    <header :inert="introActive">
       <img src="../mark.svg" width="32" /><strong>NeroliSubs</strong>
       <span class="filename">{{ name || "未命名项目" }}</span>
       <div class="space" />
@@ -789,7 +965,7 @@ onUnmounted(() => {
         ><Download />导出</v-btn
       >
     </header>
-    <main :style="{ '--sidebar-width': leftWidth + 'px' }">
+    <main :inert="introActive" :style="{ '--sidebar-width': leftWidth + 'px' }">
       <section>
         <nav>
           <button
@@ -910,46 +1086,7 @@ onUnmounted(() => {
             <b>{{ busy ? "正在读取音频…" : "拖入音频，开始打轴" }}</b>
             <span>或点击选择音频、字幕与文稿</span>
           </button>
-          <div
-            class="preview"
-            v-else
-            :lang="
-              meta.fontVariant === 'sc'
-                ? 'zh-CN'
-                : meta.fontVariant === 'tc'
-                  ? 'zh-TW'
-                  : 'zh-HK'
-            "
-          >
-            <div v-if="pending">{{ pending.text }}</div>
-            <template v-else v-for="c in preview"
-              ><div v-if="c.type === 'title'">{{ body(c) }}</div>
-              <div v-else v-for="line in c.lines">
-                <div
-                  :lang="
-                    sourceLanguage(
-                      line.en,
-                      c.sourceVariant || meta.sourceVariant,
-                      c.fontVariant || meta.fontVariant,
-                    )
-                  "
-                >
-                  {{ line.en }}
-                </div>
-                <div
-                  :lang="
-                    sourceLanguage(line.zh, c.fontVariant || meta.fontVariant)
-                  "
-                  :class="{ translation: line.en }"
-                >
-                  {{ line.zh }}
-                </div>
-              </div></template
-            >
-            <small v-if="!pending && !preview.length && !playing">{{
-              total ? "等待字幕" : "点击导入音频"
-            }}</small>
-          </div>
+          <Stage v-else :items="preview" :meta="meta" />
           <div v-if="nextCueText" class="next-cue" aria-live="polite">
             <small>下一组</small>
             <span>{{ nextCueText }}</span>
@@ -1038,7 +1175,11 @@ onUnmounted(() => {
         </div>
       </article>
     </main>
-    <footer @pointerdown.capture="timelineFocus" @focusin="timelineFocus">
+    <footer
+      :inert="introActive"
+      @pointerdown.capture="timelineFocus"
+      @focusin="timelineFocus"
+    >
       <code
         >{{ stamp(now) }} <em>/ {{ stamp(total) }}</em></code
       >
@@ -1084,6 +1225,7 @@ onUnmounted(() => {
       @pointerdown="startResize('timeline', $event)"
     />
     <Timeline
+      :inert="introActive"
       :style="{ '--timeline-height': timelineHeight + 'px' }"
       @pointerdown.capture="timelineFocus"
       @focusin="timelineFocus"
@@ -1105,6 +1247,12 @@ onUnmounted(() => {
       @select="selected = $event"
       @drop-line="add"
     />
+    <Intro
+      :zoom="zoom"
+      v-if="introActive"
+      @time="introTime"
+      @close="closeIntro"
+    />
     <div class="hints">
       <kbd>Space</kbd> 播放 / 暂停 <kbd>J</kbd><kbd>K</kbd> 按住打轴，松开结束
       <span>拖动波形划定区间</span>
@@ -1114,10 +1262,9 @@ onUnmounted(() => {
     <v-dialog
       :model-value="!!modal"
       @update:model-value="modal = ''"
-      :max-width="modal === '演示' ? 720 : 460"
+      :max-width="460"
     >
-      <Intro v-if="modal === '演示'" @close="modal = ''" />
-      <v-card v-else rounded="xl" class="sheet">
+      <v-card rounded="xl" class="sheet">
         <div class="times">
           <h3>{{ modal }}</h3>
           <div class="space" />
@@ -1209,7 +1356,9 @@ onUnmounted(() => {
         <template v-else>
           <v-btn v-if="!total || rendering !== null" disabled>{{
             rendering !== null
-              ? "正在生成 MP4 · " + rendering + "%"
+              ? rendering < 0
+                ? "正在准备字幕字体…"
+                : "正在生成 MP4 · " + rendering + "%"
               : "MP4 · 请先导入音频"
           }}</v-btn>
           <template v-else>

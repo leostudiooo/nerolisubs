@@ -1,6 +1,6 @@
 # NeroliSubs
 
-本地字幕打轴工具，支持波形编辑、JK 交替打轴、双语字幕和无头格式转换。桌面版使用 Tauri，网页版使用 Vue 和 Vuetify。
+为音乐演出制作侧屏歌词视频的打轴工具，支持波形编辑、JK 交替打轴、双语字幕和无头格式转换。桌面版使用 Tauri，网页版使用 Vue 和 Vuetify。
 
 在仓库根目录运行 `pnpm install` 和 `pnpm dev`，打开 http://localhost:5178 。桌面开发用 `pnpm tauri dev`，macOS 打包用 `pnpm tauri build --bundles app`，需要 Rust 和 Xcode 命令行工具。
 
@@ -28,10 +28,16 @@ macOS 直接调用应用主程序。无参数打开窗口，check 和 convert �
 
 输出文件须为新文件。检查结果以 JSON 写入标准输出，失败时写入标准错误并返回非零状态。构建桌面版需要本机安装 Bun，构建脚本会将共用解析器编译成应用内的独立程序。源码调试可用 node cli/nerolisubs.mjs --help。
 
-原文使用 sourceVariant，支持 auto、jp、kr、sc、tc、hc。自动识别假名和谚文，纯汉字回退到译文设置。纯汉字日文请选日语，导入时用外文或外文＋中文分栏。译文和中文单语使用 fontVariant，默认 sc。字体取自本机。JSON 保留分组，SRT 和 VTT 只保留多行文本及时间。
+原文使用 sourceVariant，支持 auto、jp、kr、sc、tc、hc。自动识别假名和谚文，纯汉字回退到译文设置。纯汉字日文请选日语，导入时用外文或外文＋中文分栏。译文和中文单语使用 fontVariant，默认 sc。JSON 保留分组，SRT 和 VTT 只保留多行文本及时间。
 
 ## License
 
 [MITNC-1.0](LICENSE) · [the-shop/mitnc](https://github.com/the-shop/mitnc)
 
 Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `dist`。
+
+## 侧屏预览与导出
+
+预览和 MP4 共用生成器模板。西文使用 Source Serif 4，简中使用思源宋体，优先使用本机对应的地区和字重。缺少字体时，按字符加载 SS4、思源宋体 SC 和 Noto Serif JP、KR、TC、HK 分片。字体请求发往 jsDelivr 镜像或其备用源，只包含字体文件路径。地区间不做字形差分。
+
+浏览器和 PWA 使用 Cache Storage，清除站点数据或浏览器回收空间后会重新下载。桌面版使用应用缓存下的 fonts 目录。离线时可复用已缓存的分片。字体下载时可以继续编辑、导出字幕文件。MP4 会先检查整首歌需要的分片，下载失败可联网后重试。编码优先请求 H.264 硬件加速，实际由浏览器和系统决定。

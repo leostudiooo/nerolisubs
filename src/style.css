@@ -234,20 +234,25 @@ textarea::placeholder,
   border-radius: 4px;
 }
 .preview {
-  max-height: 100%;
-  overflow: auto;
-  padding: 20px;
-  text-align: center;
-  font-size: clamp(18px, 2vw, 34px);
-  font-weight: 600;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
 }
-.preview small {
-  font-size: 14px;
-  font-weight: 400;
+.font-status {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3000;
+  background: #29292e;
+  padding: 6px 14px;
+  border-radius: 16px;
+  font-size: 13px;
+  pointer-events: none;
 }
-.translation {
-  font-size: 0.8em;
-  color: #e0dedb;
+.font-status progress {
+  accent-color: #ffb58d;
+  vertical-align: middle;
 }
 .inspector {
   max-height: 45%;
@@ -522,22 +527,4 @@ footer select {
   background: transparent;
   border: 0;
   cursor: pointer;
-}
-
-.preview :lang(ja) {
-  font-family: "Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP", sans-serif;
-}
-.preview :lang(ko) {
-  font-family:
-    "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
-}
-.preview :lang(zh-CN) {
-  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-}
-.preview :lang(zh-TW) {
-  font-family:
-    "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
-}
-.preview :lang(zh-HK) {
-  font-family: "PingFang HK", "Noto Sans CJK HK", sans-serif;
 }
