@@ -1,13 +1,21 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { extname, basename } from "node:path";
+import { extname, basename, resolve, dirname } from "node:path";
 import { parse, serialize, body } from "../src/formats.js";
+import layouts from "../src/layouts.json" with { type: "json" };
 function main() {
   const options = Object.fromEntries(
-    ["source", "target", "mode", "limit", "duration", "audio", "output"].map(
-      (key) => [key, { type: "string" }],
-    ),
+    [
+      "source",
+      "target",
+      "mode",
+      "limit",
+      "layout",
+      "duration",
+      "audio",
+      "output",
+    ].map((key) => [key, { type: "string" }]),
   );
   const {
     values: v,
@@ -18,7 +26,8 @@ function main() {
   });
   if (v.help || !command)
     return console.log(`nerolisubs check INPUT [--duration SECONDS]
-nerolisubs convert INPUT OUTPUT [--source auto|sc|tc|hc|jp|kr] [--target sc|tc|hc]
+nerolisubs render INPUT OUTPUT.mp4 [--audio song.wav] [--layout portrait|landscape|led] (desktop binary)
+nerolisubs convert INPUT OUTPUT [--layout portrait|landscape|led] [--source auto|sc|tc|hc|jp|kr] [--target sc|tc|hc]
   [--mode auto|en|zh|en-zh|zh-en] [--limit 5] [--duration SECONDS]
   [--audio song.wav] [--output video.mp4]
 Input: json srt vtt lrc ass ssa   Output: json srt vtt lrc`);
@@ -28,11 +37,13 @@ Input: json srt vtt lrc ass ssa   Output: json srt vtt lrc`);
       .toLowerCase();
   if (
     rest.length ||
-    !["check", "convert"].includes(command) ||
+    !["check", "convert", "render"].includes(command) ||
     !["json", "srt", "vtt", "lrc", "ass", "ssa"].includes(ext(file)) ||
     (command === "convert"
       ? !["json", "srt", "vtt", "lrc"].includes(ext(out))
-      : out)
+      : command === "render"
+        ? ext(out) !== "mp4"
+        : out)
   )
     throw Error("用法见 --help");
   const duration = Math.round(Number(v.duration ?? 0) * 1000),
@@ -53,6 +64,9 @@ Input: json srt vtt lrc ass ssa   Output: json srt vtt lrc`);
     limit,
     duration,
   );
+  const layout = v.layout ?? meta.layout ?? "portrait";
+  if (!Object.hasOwn(layouts, layout))
+    throw Error("版式可选 portrait、landscape 或 led");
   const sourceVariant = v.source ?? meta.sourceVariant ?? "auto",
     fontVariant = v.target ?? meta.fontVariant ?? "sc";
   if (
@@ -80,6 +94,23 @@ Input: json srt vtt lrc ass ssa   Output: json srt vtt lrc`);
       JSON.stringify({ count: cues.length, overlaps, end: maxEnd / 1000 }),
     );
   const title = meta.title || basename(file, extname(file));
+  if (command === "render") {
+    if (!process.env.NEROLI_RENDER_PLAN)
+      throw Error("请通过 NeroliSubs 桌面版主程序运行 render");
+    const audio = v.audio
+      ? resolve(v.audio)
+      : meta.audio
+        ? resolve(dirname(file), meta.audio)
+        : resolve(dirname(file), title + ".wav");
+    return console.log(
+      JSON.stringify({
+        audio,
+        out: resolve(out),
+        cues,
+        meta: { ...meta, sourceVariant, fontVariant, layout },
+      }),
+    );
+  }
   writeFileSync(
     out,
     serialize(
@@ -88,6 +119,7 @@ Input: json srt vtt lrc ass ssa   Output: json srt vtt lrc`);
       {
         ...meta,
         title,
+        layout,
         sourceVariant,
         fontVariant,
         audio: v.audio ?? meta.audio ?? "./" + title + ".wav",

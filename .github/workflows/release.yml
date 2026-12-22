@@ -1,0 +1,82 @@
+name: Desktop release
+on:
+  push:
+    tags: ['v[0-9]*.[0-9]*.[0-9]*', '[0-9]*.[0-9]*.[0-9]*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15-intel, os: macos, arch: x86_64, bundle: dmg, ext: dmg}
+          - {runner: macos-15, os: macos, arch: aarch64, bundle: dmg, ext: dmg}
+          - {runner: ubuntu-24.04, os: linux, arch: x86_64, bundle: deb, ext: deb}
+          - {runner: ubuntu-24.04-arm, os: linux, arch: aarch64, bundle: deb, ext: deb}
+          - {runner: windows-latest, os: windows, arch: x86_64, bundle: nsis, ext: exe}
+          - {runner: windows-11-arm, os: windows, arch: aarch64, bundle: nsis, ext: exe}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.10.0
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.runner != 'windows-11-arm'
+      - name: Linux WebKit dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev build-essential
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify native toolchain
+        shell: bash
+        run: |
+          rustc -vV | grep '^host: ${{ matrix.arch }}-'
+          node -e "if(process.arch !== ('${{ matrix.arch }}' === 'aarch64' ? 'arm64' : 'x64')) process.exit(1)"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm tauri build --bundles ${{ matrix.bundle }}
+      - name: Verify version and collect installer
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test "$(src-tauri/target/release/nerolisubs --version | tr -d '\r')" = "nerolisubs $version"
+          src-tauri/target/release/nerolisubs --help
+          mkdir artifacts
+          cp src-tauri/target/release/bundle/${{ matrix.bundle }}/*.${{ matrix.ext }} "artifacts/NeroliSubs-$version-${{ matrix.os }}-${{ matrix.arch }}.${{ matrix.ext }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.os }}-${{ matrix.arch }}
+          path: artifacts/*
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: artifacts
+      - name: Publish all six installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(find artifacts -type f | wc -l)" -eq 6
+          args=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --generate-notes --title "NeroliSubs ${GITHUB_REF_NAME#v}" "${args[@]}"

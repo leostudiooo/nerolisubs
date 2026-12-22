@@ -44,7 +44,7 @@ async function download(path, key) {
   }
   throw Error("字体加载失败，请检查网络后重试");
 }
-function part([path, key, ranges], family, weight) {
+export function part([path, key, ranges], family, weight) {
   if (!tasks.has(key)) {
     if (progress.total === progress.done)
       Object.assign(progress, { total: 0, done: 0, failed: false });
@@ -85,7 +85,7 @@ function part([path, key, ranges], family, weight) {
   }
   return tasks.get(key);
 }
-async function installed(names) {
+export async function installed(names) {
   try {
     await new FontFace(
       "Probe",
@@ -106,7 +106,7 @@ const regions = {
 };
 const indices = import.meta.glob("./font-*.json");
 const lookups = new Map();
-async function lookup(region, weight) {
+export async function lookup(region, weight) {
   const key = region + weight;
   if (!lookups.has(key)) {
     const common = region === "latin" || region === "sc";
@@ -117,7 +117,7 @@ async function lookup(region, weight) {
       if (
         common
           ? row[0].startsWith("@") !== (region === "latin")
-          : !row[0].includes("-" + weight + "-normal")
+          : region !== "ui" && !row[0].includes("-" + weight + "-normal")
       )
         continue;
       for (const range of row[2].split(",")) {

@@ -22,11 +22,16 @@ import {
   Trash2,
   Pencil,
   Check,
-  Keyboard,
+  CircleHelp,
   GripVertical,
   X,
 } from "lucide-vue-next";
 import Intro from "./Intro.vue";
+import { useUiFont } from "./ui-font";
+const unifiedUi = useUiFont();
+import { useUpdates } from "./updates";
+const { desktop, current, update, check, checking, status, openGitHub } =
+  useUpdates();
 import Timeline from "./Timeline.vue";
 import {
   parse,
@@ -41,6 +46,7 @@ import {
 const defaults = {
   sourceVariant: "auto",
   fontVariant: "sc",
+  layout: "portrait",
   audio: "",
   output: "./output/song.mp4",
   title: "",
@@ -79,7 +85,7 @@ function openIntro() {
   if (!introActive.value) {
     introBackup = {
       cues: cues.value,
-      orientation: orientation.value,
+
       zoom: zoom.value,
       draft: draft.value,
       joins: [...joins.value],
@@ -103,7 +109,7 @@ function openIntro() {
     meta.value = { ...defaults };
     total.value = 0;
     peaks.value = null;
-    orientation.value = "portrait";
+
     zoom.value = Math.min(75, innerWidth / 13);
     now.value = 0;
     name.value = "";
@@ -216,7 +222,7 @@ function closeIntro() {
   if (!introBackup) return;
   const b = introBackup;
   introBackup = null;
-  orientation.value = b.orientation;
+
   zoom.value = b.zoom;
   cues.value = b.cues;
   draft.value = b.draft;
@@ -767,15 +773,17 @@ async function files(list) {
 let mediaFile;
 const rendering = ref(null);
 import { layouts } from "./stage";
-const orientation = ref("portrait"),
-  ledStretch = ref(false);
 const target = computed(() =>
-  introActive.value
-    ? "portrait"
-    : orientation.value === "landscape" && ledStretch.value
-      ? "led"
-      : orientation.value,
+  Object.hasOwn(layouts, meta.value.layout) ? meta.value.layout : "portrait",
 );
+const orientation = computed({
+  get: () => (target.value === "portrait" ? "portrait" : "landscape"),
+  set: (value) => (meta.value.layout = value),
+});
+const ledStretch = computed({
+  get: () => target.value === "led",
+  set: (on) => (meta.value.layout = on ? "led" : "landscape"),
+});
 const layout = computed(() => layouts[target.value]);
 async function exportMovie() {
   const outputTarget = target.value;
@@ -944,7 +952,7 @@ onUnmounted(() => {
           :value="progress.done"
           :max="progress.total"
       /></template>
-      <template v-else>字体加载失败，预览暂用系统字体</template>
+      <template v-else>部分字体加载失败，暂用系统字体</template>
     </div>
     <header :inert="introActive">
       <img src="../mark.svg" width="32" /><strong>NeroliSubs</strong>
@@ -964,7 +972,9 @@ onUnmounted(() => {
         @click="undo(future, past)"
         ><Redo2
       /></v-btn>
-      <v-btn icon title="快捷键" @click="modal = '快捷键'"><Keyboard /></v-btn>
+      <v-btn icon title="帮助" aria-label="帮助" @click="modal = '帮助'"
+        ><CircleHelp /><i v-if="update" class="update-dot"
+      /></v-btn>
       <v-btn icon title="语言与设置" @click="modal = '项目设置'"
         ><Settings2
       /></v-btn>
@@ -1335,8 +1345,40 @@ onUnmounted(() => {
           <v-btn @click="insertPage('title')">标题页</v-btn>
           <v-btn @click="insertPage('blank')">空白页</v-btn>
         </template>
+        <template v-else-if="modal === '帮助'">
+          <v-btn variant="tonal" @click="openIntro">新手教程</v-btn>
+          <v-btn @click="modal = '快捷键'">快捷键</v-btn>
+          <v-btn @click="modal = '关于'">关于 NeroliSubs</v-btn>
+          <v-btn @click="openGitHub()">GitHub ↗</v-btn>
+          <template v-if="desktop">
+            <v-btn :loading="checking" @click="check">检查更新</v-btn>
+            <small v-if="status" role="status">{{ status }}</small>
+            <v-btn
+              v-if="update"
+              color="primary"
+              variant="tonal"
+              @click="openGitHub(update.path)"
+              >获取 {{ update.version }} ↗</v-btn
+            >
+          </template>
+        </template>
+        <template v-else-if="modal === '关于'">
+          <h3>
+            NeroliSubs {{ current?.version || (desktop ? "桌面版" : "Web") }}
+          </h3>
+          <p>为音乐演出制作侧屏歌词视频。</p>
+          <small>© 2026 leostudiooo · MITNC-1.0</small>
+          <v-btn @click="openGitHub()">GitHub ↗</v-btn>
+          <v-btn @click="modal = '帮助'">返回帮助</v-btn>
+        </template>
         <template v-else-if="modal === '项目设置'">
-          <v-btn variant="tonal" @click="openIntro">重播打轴演示</v-btn>
+          <v-switch
+            v-model="unifiedUi"
+            label="更好的界面字体"
+            title="Noto Sans SC"
+            density="compact"
+            hide-details
+          />
           <label
             >导入与文稿语言<select v-model="mode">
               <option v-for="(label, k) in modes" :value="k">
@@ -1391,6 +1433,7 @@ onUnmounted(() => {
           <p>← / →　移动 0.1 秒，按住 Shift 移动 1 秒</p>
           <p>Esc　退出文稿编辑</p>
           <p>拖动字幕块移动整句，拖动两端微调时间。</p>
+          <v-btn @click="modal = '帮助'">返回帮助</v-btn>
         </template>
         <template v-else>
           <v-btn v-if="!total || rendering !== null" disabled>{{

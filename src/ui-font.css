@@ -1,0 +1,22 @@
+:root {
+  --ui-font:
+    "PingFang SC", system-ui, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+}
+:root[data-unified-ui] {
+  --ui-font:
+    "Noto Sans SC", "Neroli UI", "PingFang SC", "Microsoft YaHei", system-ui,
+    sans-serif;
+}
+.v-application,
+.v-application__wrap,
+.v-overlay-container,
+.tour,
+.v-card,
+.v-btn,
+.v-label,
+.v-field {
+  font-family: var(--ui-font);
+}
+:where(button, select, input, textarea) {
+  font-family: inherit;
+}

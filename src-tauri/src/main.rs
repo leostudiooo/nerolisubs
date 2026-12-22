@@ -1,3 +1,4 @@
+mod render;
 use std::{
     env,
     process::{Command, ExitCode},
@@ -51,6 +52,34 @@ fn font_cache(
     ))
 }
 
+#[tauri::command]
+fn desktop_info(app: tauri::AppHandle) -> serde_json::Value {
+    serde_json::json!({"version":app.package_info().version.to_string(),"os":env::consts::OS,"arch":env::consts::ARCH})
+}
+#[tauri::command]
+fn open_github(path: String) -> Result<(), String> {
+    if !path.is_empty()
+        && (!(path.starts_with("/releases/download/") || path.starts_with("/releases/tag/"))
+            || path.contains("..")
+            || !path
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"/-_.".contains(&c)))
+    {
+        return Err("Invalid release path".into());
+    }
+    let url = format!("https://github.com/leostudiooo/nerolisubs{path}");
+    #[cfg(target_os = "macos")]
+    let mut cmd = Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = Command::new("rundll32.exe");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let mut cmd = Command::new("xdg-open");
+    cmd.arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
 fn main() -> ExitCode {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     if let Some(first) = args.first() {
@@ -59,15 +88,57 @@ fn main() -> ExitCode {
             if arg == "--headless" {
                 args.remove(0);
             }
+            if args.first().is_some_and(|x| x == "--version") {
+                let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+                println!("nerolisubs {}", context.package_info().version);
+                return ExitCode::SUCCESS;
+            }
+            if args.first().is_some_and(|x| x == "render") && !args.iter().any(|x| x == "--help") {
+                return match render::plan(&args) {
+                    Ok(job) => launch(Some(job)),
+                    Err(error) => {
+                        eprintln!("{error}");
+                        ExitCode::FAILURE
+                    }
+                };
+            }
             return run_cli(args).unwrap_or_else(|error| {
                 eprintln!("无法启动命令行工具 {error}");
                 ExitCode::FAILURE
             });
         }
     }
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![font_cache])
-        .run(tauri::generate_context!())
+    launch(None)
+}
+
+fn launch(job: Option<render::Job>) -> ExitCode {
+    let mut context = tauri::generate_context!();
+    let mut builder = tauri::Builder::default();
+    if let Some(job) = job {
+        context.config_mut().app.windows[0].create = false;
+        builder = builder.manage(job).setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+            tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                .visible(false)
+                .focused(false)
+                .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+                .initialization_script("window.__NEROLI_RENDER__=true")
+                .build()?;
+            Ok(())
+        });
+    }
+    builder
+        .invoke_handler(tauri::generate_handler![
+            font_cache,
+            desktop_info,
+            open_github,
+            render::render_plan,
+            render::render_audio,
+            render::render_save,
+            render::render_error
+        ])
+        .run(context)
         .expect("failed to start gala timing");
     ExitCode::SUCCESS
 }

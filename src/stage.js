@@ -85,11 +85,7 @@ function paintLineBoxes(ctx, el) {
   }
   flush();
 }
-export const layouts = {
-  portrait: { width: 1080, height: 1920 },
-  landscape: { width: 1920, height: 1080 },
-  led: { width: 1920, height: 1080, stageWidth: 3200, stageHeight: 1520 },
-};
+export { default as layouts } from "./layouts.json";
 export async function createStage(
   { width, height, stageWidth = width, stageHeight = height },
   host,

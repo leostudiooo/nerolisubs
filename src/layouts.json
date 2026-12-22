@@ -1,0 +1,10 @@
+{
+  "portrait": { "width": 1080, "height": 1920 },
+  "landscape": { "width": 1920, "height": 1080 },
+  "led": {
+    "width": 1920,
+    "height": 1080,
+    "stageWidth": 3200,
+    "stageHeight": 1520
+  }
+}

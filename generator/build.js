@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 无头竖屏字幕视频生成器 (Playwright + FFmpeg)
+ * 无头字幕视频生成器 (Playwright + FFmpeg)
  *
  * 用法:
  *   node build.js <manifest.json>
@@ -225,6 +225,10 @@ async function main() {
     throw new Error(`找不到音频文件: ${audioPath} (来自 manifest.audio: "${manifest.audio}")`);
   }
 
+  const layouts = require('../src/layouts.json');
+  const layout = manifest.layout ?? 'portrait';
+  if (!Object.hasOwn(layouts, layout)) throw Error('无效的画面版式');
+  const {width,height,stageWidth=width,stageHeight=height}=layouts[layout];
   const workDir = path.join(__dirname, '.build_tmp');
   const slidesDir = path.join(workDir, 'slides');
   fs.mkdirSync(slidesDir, { recursive: true });
@@ -248,12 +252,13 @@ async function main() {
   const t0 = Date.now();
   const browser = await launchBrowser();
   const context = await browser.newContext({
-    viewport: { width: 1080, height: 1920 },
+    viewport: { width, height },
     deviceScaleFactor: 1
   });
   const page = await context.newPage();
   const templateUrl = 'file://' + path.join(__dirname, 'template.html');
   await page.goto(templateUrl, { waitUntil: 'networkidle' });
+  await page.addStyleTag({ content: `html,body{width:${width}px;height:${height}px}.stage{width:${stageWidth}px;height:${stageHeight}px;transform-origin:top left;transform:scale(${width/stageWidth},${height/stageHeight})}` });
   await page.evaluate(() => document.fonts.ready);
 
   const concatLines = [];
@@ -272,7 +277,7 @@ async function main() {
       };
     }, { ...s, sourceVariant: s.sourceVariant || manifest.sourceVariant, fontVariant: s.fontVariant || manifest.fontVariant });
 
-    if (overflowInfo.scrollWidth > 1080 || overflowInfo.scrollHeight > 1920) {
+    if (overflowInfo.scrollWidth > stageWidth || overflowInfo.scrollHeight > stageHeight) {
       console.warn(`  [!] 页 ${s.id} 存在溢出: ${overflowInfo.scrollWidth}x${overflowInfo.scrollHeight}`);
     }
 

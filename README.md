@@ -18,7 +18,7 @@
 
 ## 命令行
 
-macOS 直接调用应用主程序。无参数打开窗口，check 和 convert 自动无头执行，也可显式传 --headless。运行已打包的应用无需安装 Node.js 或 Bun。以下命令在仓库根目录运行。
+macOS 直接调用应用主程序。无参数打开窗口，check、convert 和 render 自动无头执行，也可显式传 --headless。运行已打包的应用无需安装 Node.js 或 Bun。以下命令在仓库根目录运行。
 
     app="src-tauri/target/debug/bundle/macos/NeroliSubs.app/Contents/MacOS/nerolisubs"
     "$app" --help
@@ -26,7 +26,12 @@ macOS 直接调用应用主程序。无参数打开窗口，check 和 convert �
     "$app" --headless convert song.srt song.json --mode en-zh --source jp --target sc --audio ./song.wav
     "$app" convert song.lrc song.srt --limit 5
 
-输出文件须为新文件。检查结果以 JSON 写入标准输出，失败时写入标准错误并返回非零状态。构建桌面版需要本机安装 Bun，构建脚本会将共用解析器编译成应用内的独立程序。源码调试可用 node cli/nerolisubs.mjs --help。
+    "$app" render song.json song.mp4
+    "$app" render song.srt stage.mp4 --audio song.wav --layout led
+
+render 使用应用内的隐藏系统 WebView、字体缓存和 MP4 导出器，不启动外部浏览器。系统 WebView 需要支持 H.264、AAC 编码。默认使用项目 JSON 的 layout，无设置时为 portrait。可用 --layout portrait、landscape 或 led 覆盖。--audio 相对于当前目录，JSON 中的 audio 相对于项目文件。
+
+输出文件须为新文件。检查结果以 JSON 写入标准输出，失败时写入标准错误并返回非零状态。构建桌面版使用 Bun，Windows ARM64 使用 Node.js 26 的单文件打包功能。构建脚本会将共用解析器编译成应用内的独立程序。源码调试可用 node cli/nerolisubs.mjs --help。
 
 原文使用 sourceVariant，支持 auto、jp、kr、sc、tc、hc。自动识别假名和谚文，纯汉字回退到译文设置。纯汉字日文请选日语，导入时用外文或外文＋中文分栏。译文和中文单语使用 fontVariant，默认 sc。JSON 保留分组，SRT 和 VTT 只保留多行文本及时间。
 
@@ -41,3 +46,14 @@ Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `
 在预览区选择版式，MP4 按当前画面导出。默认竖屏 1080 × 1920，横屏 1920 × 1080。演奏厅开启 LED 拉伸后，按 3200 × 1520 排版再缩放至 1920 × 1080。预览和 MP4 共用生成器模板及画布绘制逻辑。西文使用 Source Serif 4，简中使用思源宋体，优先使用本机对应的地区和字重。缺少字体时，按字符加载 SS4、思源宋体 SC 和 Noto Serif JP、KR、TC、HK 分片。字体请求发往 jsDelivr 镜像或其备用源，只包含字体文件路径。地区间不做字形差分。
 
 浏览器和 PWA 使用 Cache Storage，清除站点数据或浏览器回收空间后会重新下载。桌面版使用应用缓存下的 fonts 目录。离线时可复用已缓存的分片。字体下载时可以继续编辑、导出字幕文件。MP4 会先检查整首歌需要的分片，下载失败可联网后重试。编码优先请求 H.264 硬件加速，实际由浏览器和系统决定。
+
+设置中的「更好的界面字体」可开启 Noto Sans SC，默认使用系统界面字体。该选项保存在本机，不影响字幕和导出。
+
+
+## 桌面更新与发布
+
+桌面编辑器启动时检查 GitHub Releases 的最新正式版。顶部「帮助」可手动检查，发现新版本后可打开对应系统、架构的下载链接。PWA 和命令行不检查更新。
+
+运行 `pnpm tauri build` 时优先读取 GitHub Actions 当前标签，本地读取指向 HEAD 的版本标签。支持 `v1.2.3`、`1.2.3` 和 `v1.2.3-beta.1`。没有标签时沿用 Tauri 配置版本。
+
+推送版本标签触发六个独立构建，Windows 使用 NSIS，macOS 使用 DMG，Linux 使用 DEB，每个平台各有 x86_64 和 aarch64 版本。全部成功后发布 GitHub Release。带预发布后缀的版本标记为预发布。当前工作流未配置代码签名或公证。

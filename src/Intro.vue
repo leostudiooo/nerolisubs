@@ -135,14 +135,12 @@ onUnmounted(() => {
   inset: 0;
   z-index: 20;
   pointer-events: none;
-  font-family:
-    "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  font-family: var(--ui-font);
 }
 .tour-shield {
   position: absolute;
   inset: 0;
   pointer-events: auto;
-  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
 }
 .cursor {
   position: fixed;
