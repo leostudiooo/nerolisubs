@@ -33,3 +33,5 @@ macOS 直接调用应用主程序。无参数打开窗口，check 和 convert �
 ## License
 
 [MITNC-1.0](LICENSE) · [the-shop/mitnc](https://github.com/the-shop/mitnc)
+
+Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `dist`。
