@@ -520,7 +520,7 @@ async function files(list) {
 let mediaFile;
 const rendering = ref(null);
 const ledStretch = ref(false);
-async function exportMovie(target = "portrait") {
+async function exportMovie(target = "portrait", venueStretch = false) {
   if (!mediaFile || rendering.value !== null) return;
   rendering.value = 0;
   audio.pause();
@@ -535,7 +535,9 @@ async function exportMovie(target = "portrait") {
       items,
       settings,
       (n) => (rendering.value = n),
-      target === "landscape" && ledStretch.value ? "led" : target,
+      target === "landscape" && (venueStretch || ledStretch.value)
+        ? "led"
+        : target,
     );
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -1074,8 +1076,20 @@ onUnmounted(() => {
             <v-btn
               color="primary"
               variant="tonal"
+              @click="exportMovie('portrait')"
+              >焦廷标馆</v-btn
+            >
+            <v-btn
+              color="primary"
+              variant="tonal"
               @click="exportMovie('landscape')"
               >MP4 横屏 · 1920 × 1080</v-btn
+            >
+            <v-btn
+              color="primary"
+              variant="tonal"
+              @click="exportMovie('landscape', true)"
+              >演奏厅</v-btn
             >
             <v-switch
               v-model="ledStretch"
