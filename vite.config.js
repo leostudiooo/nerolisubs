@@ -12,7 +12,7 @@ export default defineConfig({
         order: "post",
         handler(_, bundle) {
           const files = Object.keys(bundle)
-            .map((k) => "/" + k)
+            .map((k) => k === "index.html" ? "/" : "/" + k)
             .concat([
               "/manifest.webmanifest",
               "/icon-192.png",
@@ -52,7 +52,7 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{
 self.addEventListener('fetch',event=>{
  const u=new URL(event.request.url)
  if(event.request.method!=='GET'||u.origin!==location.origin)return
- const path=event.request.mode==='navigate'?'/index.html':u.pathname
+ const path=event.request.mode==='navigate'?'/':u.pathname
  if(FILES.includes(path))event.respondWith(caches.open(CACHE).then(async c=>await c.match(path)||fetch(event.request)))
 })
 `;
