@@ -1,9 +1,10 @@
+import { packProject } from "./archive.js";
 import { workingReport } from "./core.js";
 import { createStage, layouts } from "./stage";
 export function runDesktopJob(invoke) {
   return import("./movie.js")
     .then(async ({ renderMovie }) => {
-      const { cues, meta, action, at, acceptRisk } =
+      const { cues, meta, action, at, acceptRisk, out } =
         await invoke("render_plan");
       if (action === "preview") {
         const layout = layouts[meta.layout];
@@ -52,7 +53,9 @@ export function runDesktopJob(invoke) {
         } else meta.quality = result;
         return invoke(
           "render_save",
-          new TextEncoder().encode(JSON.stringify(meta)),
+          /\.nsubs$/i.test(out)
+            ? packProject(meta)
+            : new TextEncoder().encode(JSON.stringify(meta)),
         );
       }
       const video = await renderMovie(audio, cues, meta, () => {}, meta.layout);

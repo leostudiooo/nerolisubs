@@ -28,6 +28,7 @@ import {
 } from "lucide-vue-next";
 import AgentPanel from "./AgentPanel.vue";
 import { useAgent } from "./agent.js";
+import { packProject, unpackProject } from "./archive.js";
 import Intro from "./Intro.vue";
 import { useUiFont } from "./ui-font";
 const unifiedUi = useUiFont();
@@ -35,15 +36,7 @@ import { useUpdates } from "./updates";
 const { desktop, current, update, check, checking, status, openGitHub } =
   useUpdates();
 import Timeline from "./Timeline.vue";
-import {
-  parse,
-  serialize,
-  manuscript,
-  stamp,
-  ms,
-  body,
-  pad,
-} from "./formats";
+import { parse, serialize, manuscript, stamp, ms, body, pad } from "./formats";
 const defaults = {
   sourceVariant: "auto",
   fontVariant: "sc",
@@ -486,7 +479,14 @@ const session = liveProject({
     Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
   read: currentState,
   busy: () =>
-    !!(checkingFile.value || rendering.value || busy.value || pending.value || introActive.value || fileBusy.value),
+    !!(
+      checkingFile.value ||
+      rendering.value ||
+      busy.value ||
+      pending.value ||
+      introActive.value ||
+      fileBusy.value
+    ),
   options: () => ({ duration: total.value, allowEmpty: true }),
   commit(result) {
     save();
@@ -498,8 +498,14 @@ const session = liveProject({
   },
 });
 const agent = useAgent(session, currentState, () => ({
-  duration: total.value, playhead: now.value, playing: playing.value,
-  selection: { view: view.value, indices: [...chosen.value], cue: cues.value.indexOf(selected.value) },
+  duration: total.value,
+  playhead: now.value,
+  playing: playing.value,
+  selection: {
+    view: view.value,
+    indices: [...chosen.value],
+    cue: cues.value.indexOf(selected.value),
+  },
   quality: quality.value,
 }));
 defineExpose({ readProject: session.snapshot, editProject: session.apply });
@@ -721,10 +727,15 @@ async function files(list, nativeOpen = false) {
       importedAudio = true;
     }
     for (const file of batch.filter((f) => !audioFiles.includes(f))) {
-      const ext = file.name.split(".").pop().toLowerCase();
+      const archive = /\.nsubs$/i.test(file.name);
+      const ext = archive ? "json" : file.name.split(".").pop().toLowerCase();
       if (!["txt", "srt", "vtt", "lrc", "ass", "ssa", "json"].includes(ext))
         throw Error("不支持此文件类型");
-      const text = await file.text();
+      const text = archive
+        ? JSON.stringify(
+            unpackProject(new Uint8Array(await file.arrayBuffer())),
+          )
+        : await file.text();
       if (ext === "txt") {
         timelineFocus();
         save();
@@ -974,19 +985,31 @@ async function fileAction(action) {
       const bytes = await invoke("open_project");
       if (
         bytes.byteLength &&
-        (await files([new File([bytes], "project.json")], true))
+        (await files(
+          [
+            new File(
+              [bytes],
+              new Uint8Array(bytes)[0] === 80
+                ? "project.nsubs"
+                : "project.json",
+            ),
+          ],
+          true,
+        ))
       ) {
         await invoke("accept_project");
         nativeDocument = true;
       }
-    } else await download("json", action);
+    } else await download("nsubs", action);
   } catch (e) {
     message(String(e));
   } finally {
     fileBusy.value = false;
   }
 }
-async function download(ext, action) {
+async function download(format, action) {
+  const archive = format === "nsubs",
+    ext = archive ? "json" : format;
   try {
     const project =
       ext === "json"
@@ -1005,18 +1028,25 @@ async function download(ext, action) {
     if (ext === "json" && mediaFile) {
       project.audio = "./" + mediaFile.name;
       project.audioType = mediaFile.type;
-      project.audioBase64 = await embed(mediaFile);
+      if (!archive) project.audioBase64 = await embed(mediaFile);
     }
-    const s = serialize(
+    const serialized = serialize(
       cues.value,
       ext,
       project,
       ext === "json" ? 0 : total.value,
     );
+    const s = archive
+      ? packProject(
+          JSON.parse(serialized),
+          mediaFile ? new Uint8Array(await mediaFile.arrayBuffer()) : null,
+        )
+      : serialized;
     if (action) {
-      const saved = await window.__TAURI_INTERNALS__.invoke("save_project", {
-        data: s,
-        asNew: action === "as" || !nativeDocument,
+      const saved = await window.__TAURI_INTERNALS__.invoke("save_project", s, {
+        headers: {
+          "x-save-as": action === "as" || !nativeDocument ? "1" : "0",
+        },
       });
       if (saved) {
         nativeDocument = true;
@@ -1026,9 +1056,11 @@ async function download(ext, action) {
     }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
-      new Blob([s], { type: "text/plain;charset=utf-8" }),
+      new Blob([s], {
+        type: archive ? "application/zip" : "text/plain;charset=utf-8",
+      }),
     );
-    a.download = (meta.value.title || "字幕") + "." + ext;
+    a.download = (meta.value.title || "字幕") + "." + format;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     modal.value = "";
@@ -1160,7 +1192,7 @@ onUnmounted(() => {
       type="file"
       multiple
       ref="input"
-      accept="audio/*,.lrc,.json,.txt,.srt,.vtt,.ssa,.ass"
+      accept="audio/*,.lrc,.nsubs,.json,.txt,.srt,.vtt,.ssa,.ass"
       @change="files(input.files)"
     />
     <div
@@ -1757,7 +1789,10 @@ onUnmounted(() => {
             >
           </template>
         </template>
-        <AgentPanel v-else-if="desktop && modal === '连接 MCP / CLI'" :agent="agent" />
+        <AgentPanel
+          v-else-if="desktop && modal === '连接 MCP / CLI'"
+          :agent="agent"
+        />
         <template v-else-if="modal === '关于'">
           <h3>
             NeroliSubs {{ current?.version || (desktop ? "桌面版" : "Web") }}
@@ -1853,7 +1888,8 @@ onUnmounted(() => {
           <v-btn
             variant="tonal"
             v-for="(label, k) in {
-              json: '工程 JSON',
+              nsubs: 'NeroliSubs 工程',
+              json: '兼容 JSON',
               srt: 'SubRip · SRT',
               vtt: 'WebVTT',
               lrc: 'LRC · 仅开始时间',

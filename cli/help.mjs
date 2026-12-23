@@ -142,29 +142,29 @@ const commands = {
   mcp: ["mcp <session-directory>", "通过 stdio 连接桌面版，目录从帮助 → 连接 MCP / CLI 获取"],
   live: ["live <session-directory> <tool> [JSON]", "省略工具名列出参数，先用 project 读取当前版本"],
   init: [
-    "init OUT.json [--audio FILE] [--draft FILE.txt] [--background PHOTO]",
+    "init OUT.nsubs [--audio FILE] [--draft FILE.txt] [--background PHOTO]",
     "新建工程，媒体自动内嵌",
   ],
   pack: [
-    "pack INPUT OUT.json [--audio FILE] [--background PHOTO] [--mask on|off]",
+    "pack INPUT OUT.nsubs [--audio FILE] [--background PHOTO] [--mask on|off]",
     "从字幕或工程打包，缺少音频时请指定 --audio",
   ],
-  inspect: ["inspect INPUT.json", "输出可编辑的工程内容，省略媒体字节"],
+  inspect: ["inspect INPUT.nsubs", "输出可编辑的工程内容，省略媒体字节"],
   edit: [
-    "edit INPUT.json OUT.json [--patch changes.json] [--ops ops.json] [--shift SECONDS] [--group 1-3] [--split 1]",
+    "edit INPUT.nsubs OUT.nsubs [--patch changes.json] [--ops ops.json] [--shift SECONDS] [--group 1-3] [--split 1]",
     "--ops 接受操作数组（毫秒、从 0 编号），见 help --json 的 operations。patch 顶层字段覆盖，slides 整组替换，editor 和 background 合并。编号从 1 开始。解组恢复原时间。支持 --audio、--draft、--background、--mask、--layout、--source、--target。",
   ],
   extract: [
-    "extract INPUT.json FILE [--asset audio|background]",
+    "extract INPUT.nsubs FILE [--asset audio|background]",
     "按原始字节提取媒体",
   ],
-  qc: ["qc INPUT.json|AUDIO [--audio FILE]", "桌面版 FFmpeg 质检，输出 JSON"],
+  qc: ["qc INPUT.nsubs|AUDIO [--audio FILE]", "桌面版 FFmpeg 质检，输出 JSON"],
   fix: [
-    "fix INPUT.json OUT.json [--accept-risk]",
+    "fix INPUT.nsubs OUT.nsubs [--accept-risk]",
     "桌面版修复副本，红项需明确确认",
   ],
   preview: [
-    "preview INPUT.json OUT.png [--at SECONDS]",
+    "preview INPUT.nsubs OUT.png [--at SECONDS]",
     "桌面版输出指定时间画面和安全区提示",
   ],
   help: [
@@ -197,18 +197,18 @@ const options = {
   "--json": "帮助与错误使用 JSON",
 };
 const quickstart = [
-  "nerolisubs pack lyrics.srt show.json --audio song.wav --background stage.jpg --layout led --mask off",
-  "nerolisubs inspect show.json",
-  "nerolisubs edit show.json ready.json --shift 0.25",
-  "nerolisubs render ready.json show.mp4",
+  "nerolisubs pack lyrics.srt show.nsubs --audio song.wav --background stage.jpg --layout led --mask off",
+  "nerolisubs inspect show.nsubs",
+  "nerolisubs edit show.nsubs ready.nsubs --shift 0.25",
+  "nerolisubs render ready.nsubs show.mp4",
   "nerolisubs example > song.json",
   "nerolisubs check song.json --duration 12",
   "nerolisubs convert song.json song.srt",
   "nerolisubs render song.json song.mp4 --audio song.wav",
 ];
 const formats = {
-  input: ["json", "srt", "vtt", "lrc", "ass", "ssa"],
-  convert: ["json", "srt", "vtt", "lrc"],
+  input: ["nsubs","json", "srt", "vtt", "lrc", "ass", "ssa"],
+  convert: ["nsubs","json", "srt", "vtt", "lrc"],
 };
 export function help(topic, json) {
   if (topic && !Object.hasOwn(commands, topic))

@@ -7,8 +7,8 @@
 1. 拖入浏览器可解码的音频。已有时间轴时，直接拖入 UTF-8 SRT、WebVTT、LRC、ASS、SSA 或生成器 JSON。再次导入时间轴会替换当前字幕，可以撤销。ASS 和 SSA 仅提取普通对白与时间。
 2. 无时间轴时粘贴文稿或拖入 TXT。默认每行一句，设置中选择外文＋中文或中文＋外文后每两行一组。按 Esc 离开输入框。译文和单语字幕的字形默认使用简体中文（SC）。字形控制生成器的字体区域，不会转换繁简。
 3. 按住 J 或 K 开始，松开结束。交替按下两键连续切句。空格暂停。也可以拖动波形划出区间，或把指定文稿行拖到时间轴。点击字幕块改字，拖两端改时间。Ctrl / Cmd + Z 撤销，配合 Shift 重做。
-4. 导出 SRT、VTT、LRC 或 JSON。LRC 只保存起点，导入取下一时间戳、起点加上限和音频结尾中的最早值。上限默认 5 秒，手动改过时间的条目不再跟随上限。
-5. JSON 和音频默认放在同一目录。检查设置里的 audio 和 output 相对路径，再在 generator 目录用 pnpm install 安装依赖，准备 Chrome 和 FFmpeg，再从仓库根目录运行 `node generator/build.js 路径/曲名.json`。导出只包含已经打轴的条目。关闭前请先保存导出文件。
+4. 保存为 .nsubs 单文件工程，或导出 SRT、VTT、LRC 或 JSON。LRC 只保存起点，导入取下一时间戳、起点加上限和音频结尾中的最早值。上限默认 5 秒，手动改过时间的条目不再跟随上限。
+5. 使用旧生成器时，JSON 和音频默认放在同一目录。检查设置里的 audio 和 output 相对路径，再在 generator 目录用 pnpm install 安装依赖，准备 Chrome 和 FFmpeg，再从仓库根目录运行 `node generator/build.js 路径/曲名.json`。导出只包含已经打轴的条目。关闭前请先保存导出文件。
 
 选中文稿中的相邻几行，或在字幕列表按 Shift 连选，使用 Ctrl / ⌘ + G 分组，Ctrl / ⌘ + Shift + G 解除分组。编辑器预览当前选区，点击波形后跟随播放头。
 
@@ -120,3 +120,14 @@ src/domain 中的 execute 接收 {cues,editor,meta} 和操作数组。命令行 
     nerolisubs live "SESSION" cues '{"limit":10}'
 
 第一条由 MCP 客户端通过 stdio 启动。第二条输出工具参数。project、cues、draft、quality 和 frame 读取当前工程，plan 预演，apply 提交。编辑参数为 id、revision 和 operations，索引从 0 开始，时间为毫秒。批内 undo 和 redo 只作用于本批。遇到 STALE_PROJECT 或超时，重新读取并核对目标。整个提交可在桌面端一次撤销。磁盘工程的打包和导出使用原有 CLI 文件命令。
+
+### .nsubs 工程
+
+用 ZIP 打开可见 project.json、可选的 audio.m4a 等原格式音频和 background.jpeg、background.png 或 background.webp。assets.version 为 1，assets.audio 和 assets.background 指向包内文件。仅压缩清单，媒体按原字节存储。解包总量上限 256 MiB，清单上限 16 MiB。旧 JSON 仍可导入和导出。打开旧工程后首次保存会另选 .nsubs 文件。
+
+    nerolisubs pack lyrics.srt song.nsubs --audio song.m4a
+    nerolisubs inspect song.nsubs
+    nerolisubs convert song.nsubs legacy.json
+    nerolisubs convert legacy.json restored.nsubs
+
+旧 JSON 只有外部音频路径时，转换到 .nsubs 请传 --audio 指定文件以便一并打包。

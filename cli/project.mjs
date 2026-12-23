@@ -7,6 +7,7 @@ const ext = (f) =>
   extname(f || "")
     .slice(1)
     .toLowerCase();
+import { packProject, unpackProject } from "../src/archive.js";
 const read = (f) => readFileSync(f, "utf8");
 const write = (f, data) => writeFileSync(f, data, { flag: "wx" });
 function number(value, min = 0, max = Infinity) {
@@ -37,21 +38,30 @@ export function projectCommand(cmd, file, out, v) {
   if (
     out &&
     cmd !== "extract" &&
-    ext(out) !== (cmd === "preview" ? "png" : "json")
+    (cmd === "preview"
+      ? ext(out) !== "png"
+      : !["json", "nsubs"].includes(ext(out)))
   )
     throw Error("输出扩展名错误");
-  const audioOnly = cmd === "qc" && ext(file) !== "json";
+  const audioOnly = cmd === "qc" && !["json", "nsubs"].includes(ext(file));
   const kind = ext(file);
-  if (!init && !audioOnly && kind !== "json" && cmd !== "pack")
-    throw Error("需要 JSON 工程");
+  if (
+    !init &&
+    !audioOnly &&
+    !["json", "nsubs"].includes(kind) &&
+    cmd !== "pack"
+  )
+    throw Error("需要 .nsubs 或 JSON 工程");
   let p =
     init || audioOnly
       ? { slides: [] }
-      : kind === "json"
-        ? JSON.parse(read(file))
-        : kind === "txt"
-          ? { slides: [], editor: { draft: read(file) } }
-          : null;
+      : kind === "nsubs"
+        ? unpackProject(readFileSync(file))
+        : kind === "json"
+          ? JSON.parse(read(file))
+          : kind === "txt"
+            ? { slides: [], editor: { draft: read(file) } }
+            : null;
   if (!p) {
     const parsed = parse(
       read(file),
@@ -173,7 +183,7 @@ export function projectCommand(cmd, file, out, v) {
     checkTimeline(
       cues,
       Math.round(number(v.duration ?? 0) * 1000),
-      cmd === "init" || job,
+      cmd === "init" || job || !!p.editor?.draft,
     );
   p.slides = JSON.parse(serialize(cues, "json", {}, 0)).slides;
   if (job) {
@@ -188,6 +198,10 @@ export function projectCommand(cmd, file, out, v) {
         acceptRisk: !!v["accept-risk"],
       }),
     );
-  } else write(out, JSON.stringify(p, null, 2));
+  } else
+    write(
+      out,
+      ext(out) === "nsubs" ? packProject(p) : JSON.stringify(p, null, 2),
+    );
   return true;
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { packProject, unpackProject } from "../src/archive.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { extname, basename, resolve, dirname } from "node:path";
@@ -46,7 +47,7 @@ async function main() {
   if (v.help || !command || command === "help")
     return help(command === "help" ? file : command, v.json);
   if (command === "mcp" || command === "live")
-    return agentCommand(command,file,out,rest);
+    return agentCommand(command, file, out, rest);
   if (command === "schema" || command === "example") {
     if (file)
       throw Error("请用 > 重定向输出，例如 nerolisubs example > song.json");
@@ -60,9 +61,9 @@ async function main() {
   if (
     rest.length ||
     !["check", "convert", "render"].includes(command) ||
-    !["json", "srt", "vtt", "lrc", "ass", "ssa"].includes(ext(file)) ||
+    !["nsubs", "json", "srt", "vtt", "lrc", "ass", "ssa"].includes(ext(file)) ||
     (command === "convert"
-      ? !["json", "srt", "vtt", "lrc"].includes(ext(out))
+      ? !["nsubs", "json", "srt", "vtt", "lrc"].includes(ext(out))
       : command === "render"
         ? ext(out) !== "mp4"
         : out)
@@ -80,8 +81,10 @@ async function main() {
   if (!["auto", "zh", "en", "zh-en", "en-zh"].includes(mode))
     throw Error("无效的文稿语言");
   const { meta, cues } = parse(
-    readFileSync(file, "utf8"),
-    ext(file),
+    ext(file) === "nsubs"
+      ? JSON.stringify(unpackProject(readFileSync(file)))
+      : readFileSync(file, "utf8"),
+    ext(file) === "nsubs" ? "json" : ext(file),
     mode,
     limit,
     duration,
@@ -96,7 +99,12 @@ async function main() {
     !["sc", "tc", "hc", "hk"].includes(fontVariant)
   )
     throw Error("无效的字形选项");
-  const report = checkTimeline(cues, duration);
+  const archive = ext(out) === "nsubs";
+  const report = checkTimeline(
+    cues,
+    duration,
+    command === "convert" && ["json", "nsubs"].includes(ext(out)),
+  );
   if (command === "check") return console.log(JSON.stringify(report));
   const title = meta.title || basename(file, extname(file));
   if (command === "render") {
@@ -121,22 +129,25 @@ async function main() {
     delete meta.audioBase64;
     delete meta.quality;
   }
+  const text = serialize(
+    cues,
+    archive ? "json" : ext(out),
+    {
+      ...meta,
+      title,
+      layout,
+      sourceVariant,
+      fontVariant,
+      audio: v.audio ?? meta.audio ?? "./" + title + ".wav",
+      output: v.output ?? meta.output ?? "./output/" + title + ".mp4",
+    },
+    duration,
+  );
   writeFileSync(
     out,
-    serialize(
-      cues,
-      ext(out),
-      {
-        ...meta,
-        title,
-        layout,
-        sourceVariant,
-        fontVariant,
-        audio: v.audio ?? meta.audio ?? "./" + title + ".wav",
-        output: v.output ?? meta.output ?? "./output/" + title + ".mp4",
-      },
-      duration,
-    ),
+    archive
+      ? packProject(JSON.parse(text), v.audio ? readFileSync(v.audio) : null)
+      : text,
     { flag: "wx" },
   );
 }
