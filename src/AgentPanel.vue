@@ -3,14 +3,19 @@ import { computed, ref } from "vue";
 const props = defineProps({ agent: Object });
 const copied = ref("");
 const prompt = computed(() => {
-  const { command, directory } = props.agent.info;
+  const { command, directory, web } = props.agent.info;
   const config = JSON.stringify({
     mcpServers: { nerolisubs: { command, args: ["mcp", directory] } },
   });
+  const intro = web
+    ? ["请使用当前 NeroliSubs 标签页注册的 WebMCP 工具。"]
+    : [
+        "请连接我当前打开的 NeroliSubs 桌面窗口。仅本次会话使用这个 stdio MCP 配置。",
+        config,
+        "若无法动态连接 MCP，直接执行同一 command，参数依次为 live、上述目录、工具名、可选的 JSON 参数字符串。省略工具名可列出工具和参数。",
+      ];
   return [
-    "请连接我当前打开的 NeroliSubs 桌面窗口。仅本次会话使用这个 stdio MCP 配置。",
-    config,
-    "若无法动态连接 MCP，直接执行同一 command，参数依次为 live、上述目录、工具名、可选的 JSON 参数字符串。省略工具名可列出工具和参数。",
+    ...intro,
     "先调用 project 并报告版本、时长和字幕数，等我下达编辑任务。使用 cues、draft、quality 和 frame 了解工程。时间用毫秒，索引从 0 开始。",
     "编辑前带 id、revision、operations 调用 plan，检查差异后用相同参数 apply。遇到 STALE_PROJECT 请重读并重新确认目标，PROJECT_BUSY 请稍后重试。完成后核对画面和版本。不要直接改磁盘文件。",
   ].join("\n");
@@ -25,7 +30,13 @@ async function copy() {
 }
 </script>
 <template>
-  <p>开启后，本机 Agent 可读取和编辑此窗口的未保存工程。关闭连接后配置失效。</p>
+  <p v-if="agent.web">
+    开启后，浏览器 Agent
+    可读取和编辑当前工程，包括未保存的内容。刷新或关闭标签页后连接失效。
+  </p>
+  <p v-else>
+    开启后，本机 Agent 可读取和编辑此窗口的未保存工程。关闭连接后配置失效。
+  </p>
   <v-btn
     :loading="agent.pending"
     variant="tonal"
@@ -33,7 +44,9 @@ async function copy() {
       copied = '';
       agent.toggle();
     "
-    >{{ agent.info ? "关闭连接" : "开启本机连接" }}</v-btn
+    >{{
+      agent.info ? "关闭连接" : agent.web ? "开启 WebMCP" : "开启本机连接"
+    }}</v-btn
   >
   <small role="status">{{
     agent.status || (agent.info ? "已开启，等待调用" : "已关闭")

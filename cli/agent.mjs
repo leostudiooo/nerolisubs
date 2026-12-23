@@ -4,21 +4,15 @@ import {
   ListToolsRequestSchema,
   CallToolRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import Ajv from "ajv";
+import { validateAgentArgs } from "../src/domain/validate-agent.js";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, unlink, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { agentTools } from "../src/domain/agent.js";
 
-const validators = new Map();
 export async function request(directory, name, args = {}) {
-  const tool = agentTools.find((t) => t.name === name);
-  if (!tool) throw Error("未知工具，请查看 live 工具列表");
-  if (!validators.has(name))
-    validators.set(name, new Ajv({ strict: false }).compile(tool.inputSchema));
-  const validate = validators.get(name);
-  if (!validate(args)) throw Error(JSON.stringify(validate.errors.slice(-4)));
+  validateAgentArgs(name, args);
   const base = join(directory, randomUUID().replaceAll("-", ""));
   const expires = Date.now() + 30000;
   const data = JSON.stringify({ name, args, expires });

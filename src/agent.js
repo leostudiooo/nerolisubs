@@ -23,37 +23,57 @@ export function useAgent(session, read, context) {
     status = ref(""),
     pending = ref(false);
   const native = window.__TAURI_INTERNALS__;
-  let timer;
+  const model = !native && (document.modelContext ?? navigator.modelContext);
+  const web = typeof model?.registerTool === "function";
+  let timer, controller;
+  async function dispatch(name, args) {
+    try {
+      const value = await runAgent(
+        session,
+        context,
+        (at) => frame(read(), at),
+        name,
+        args,
+      );
+      status.value = "最近调用 · " + name;
+      return { value };
+    } catch (e) {
+      status.value = e.message;
+      return {
+        error: {
+          message: e.message,
+          code: e.code,
+          index: e.index,
+          current: e.current,
+        },
+      };
+    }
+  }
+  function disconnectWeb() {
+    controller?.abort();
+    controller = undefined;
+    info.value = null;
+    status.value = "";
+  }
+  async function connectWeb() {
+    if (info.value) return disconnectWeb();
+    controller = new AbortController();
+    const { signal } = controller;
+    const { registerTools } = await import("./webmcp.js");
+    signal.throwIfAborted();
+    await registerTools(model, signal, dispatch);
+    signal.throwIfAborted();
+    info.value = { web: true };
+  }
   async function poll(connection) {
     try {
       const pair = await native.invoke("agent_next");
       if (connection !== info.value) return;
       if (pair) {
         const [key, data] = pair;
-        let reply;
-        try {
-          const { name, args, expires } = JSON.parse(data);
-          if (!(expires > Date.now())) return;
-          const value = await runAgent(
-            session,
-            context,
-            (at) => frame(read(), at),
-            name,
-            args,
-          );
-          reply = { value };
-          status.value = "最近调用 · " + name;
-        } catch (e) {
-          reply = {
-            error: {
-              message: e.message,
-              code: e.code,
-              index: e.index,
-              current: e.current,
-            },
-          };
-          status.value = e.message;
-        }
+        const { name, args, expires } = JSON.parse(data);
+        if (!(expires > Date.now())) return;
+        const reply = await dispatch(name, args);
         if (connection === info.value)
           await native.invoke("agent_reply", {
             key,
@@ -70,6 +90,23 @@ export function useAgent(session, read, context) {
   async function toggle() {
     if (pending.value) return;
     pending.value = true;
+    if (web) {
+      try {
+        status.value = "";
+        await connectWeb();
+      } catch (error) {
+        disconnectWeb();
+        if (error.name !== "AbortError")
+          status.value = "连接失败 · " + error.message;
+      } finally {
+        pending.value = false;
+      }
+      return;
+    }
+    if (!native) {
+      pending.value = false;
+      return;
+    }
     clearTimeout(timer);
     const enabled = !info.value;
     info.value = null;
@@ -83,8 +120,11 @@ export function useAgent(session, read, context) {
       pending.value = false;
     }
   }
+  if (web) window.addEventListener("pagehide", disconnectWeb);
   onUnmounted(() => {
-    if (info.value) toggle();
+    window.removeEventListener("pagehide", disconnectWeb);
+    if (web) disconnectWeb();
+    else if (info.value) toggle();
   });
-  return reactive({ info, status, pending, toggle });
+  return reactive({ info, status, pending, toggle, web });
 }
