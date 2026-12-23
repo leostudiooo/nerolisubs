@@ -1,0 +1,66 @@
+{
+  "fill": {
+    "solid": "extended-srgb:0.00000,0.00000,0.00000,0.00000"
+  },
+  "groups": [
+    {
+      "name": "Paper",
+      "layers": [
+        {
+          "image-name": "Paper.svg",
+          "name": "Paper"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.18
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Flower",
+      "layers": [
+        {
+          "image-name": "Flower.svg",
+          "name": "Flower"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.18
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Captions",
+      "layers": [
+        {
+          "image-name": "Captions.svg",
+          "name": "Captions"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.18
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

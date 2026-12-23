@@ -67,7 +67,8 @@ if (window.__TAURI_INTERNALS__ && window.__NEROLI_RENDER__) {
 
 if (
   import.meta.env.PROD &&
-  (location.protocol === "https:" || location.hostname === "localhost") &&
+  window.isSecureContext &&
+  ["https:", "http:"].includes(location.protocol) &&
   !window.__TAURI_INTERNALS__ &&
   "serviceWorker" in navigator
 ) {

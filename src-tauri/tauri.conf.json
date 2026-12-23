@@ -23,13 +23,36 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": [
-      "icons/icon.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
+    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
+    "externalBin": ["binaries/nerolisubs-cli"],
+    "resources": {
+      "icons/nsubs.ico": "nsubs.ico"
+    },
+    "fileAssociations": [
+      {
+        "ext": ["nsubs"],
+        "name": "NeroliSubs Project",
+        "description": "NeroliSubs 工程",
+        "role": "Editor",
+        "mimeType": "application/x-nerolisubs",
+        "exportedType": {
+          "identifier": "studio.neroli.nerolisubs.nsubs",
+          "conformsTo": ["public.data", "public.zip-archive"]
+        }
+      }
     ],
-    "externalBin": [
-      "binaries/nerolisubs-cli"
-    ]
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/hooks.nsh"
+      }
+    },
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/icons/hicolor/512x512/mimetypes/application-x-nerolisubs.png": "icons/nsubs.png",
+          "/usr/share/mime/packages/nerolisubs.xml": "nsubs.xml"
+        }
+      }
+    }
   }
 }

@@ -35,6 +35,8 @@ export default defineConfig({
               "/manifest.webmanifest",
               "/icon-192.png",
               "/icon-512.png",
+              "/nerolisubs.svg",
+              "/nsubs.svg",
             ]);
           const version = createHash("sha256")
             .update(
