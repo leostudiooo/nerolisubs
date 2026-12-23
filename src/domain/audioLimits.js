@@ -1,6 +1,11 @@
 const MiB = 1024 ** 2;
+export const maxWorkingAudioBytes = 128 * MiB;
+export function checkSourceAudioSize(bytes) {
+  if (bytes > 256 * MiB) throw Error("音频超过 256 MiB，请先压缩或分段");
+}
 export function checkAudioSize(bytes) {
-  if (bytes > 128 * MiB) throw Error("音频超过 128 MiB，请先压缩或分段");
+  if (bytes > maxWorkingAudioBytes)
+    throw Error("音频超过 128 MiB，请先压缩或分段");
 }
 export function checkAudioSpan(seconds, channels, rate, codec) {
   if (!Number.isFinite(seconds) || seconds <= 0)

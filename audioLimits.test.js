@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkAudioSize, checkAudioSpan } from "./src/domain/audioLimits.js";
+import {
+  checkSourceAudioSize,
+  checkAudioSize,
+  checkAudioSpan,
+} from "./src/domain/audioLimits.js";
 test("reject oversized audio before reading", () => {
+  checkSourceAudioSize(256 * 1024 ** 2);
+  assert.throws(() => checkSourceAudioSize(256 * 1024 ** 2 + 1), /256 MiB/);
   checkAudioSize(128 * 1024 ** 2);
   assert.throws(() => checkAudioSize(128 * 1024 ** 2 + 1), /128 MiB/);
 });

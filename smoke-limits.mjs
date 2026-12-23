@@ -20,7 +20,7 @@ try {
   await p.locator(".draft").fill("保留文稿");
   await input.evaluate((el) => {
     const block = new Blob([new Uint8Array(1024 ** 2)]);
-    const file = new File([...Array(128).fill(block), "x"], "big.mp3", {
+    const file = new File([...Array(256).fill(block), "x"], "big.mp3", {
       type: "audio/mpeg",
     });
     const data = new DataTransfer();
@@ -28,7 +28,7 @@ try {
     el.files = data.files;
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  await p.getByText(/128 MiB/).waitFor();
+  await p.getByText(/256 MiB/).waitFor();
   const audio = execFileSync(
     "ffmpeg",
     [
@@ -71,7 +71,9 @@ try {
   });
   await p.getByText(/large.nsubs.*30 分钟/).waitFor();
   assert.equal(await p.evaluate(() => window.decodeCount), 0);
-  assert.equal(await p.locator(".draft").inputValue(), "保留文稿");
+  assert.deepEqual(await p.locator(".items .item span").allTextContents(), [
+    "保留文稿",
+  ]);
   assert.ok(await p.getByLabel("导出", { exact: true }).isEnabled());
   console.log(
     "Rejected oversized file, long MP3 and embedded track before Web Audio decode",

@@ -44,7 +44,12 @@ try {
   await p
     .locator("input[type=file]")
     .setInputFiles({ name: "tone.wav", mimeType: "audio/wav", buffer: wav });
-  await p.locator('.qc[title="音频质检"]').click();
+  await p.locator('.qc[data-state="report"]').hover();
+  await p.locator(".qc-popup").waitFor();
+  await p.mouse.move(5, 5);
+  await p.locator(".qc-popup").waitFor({ state: "hidden" });
+  await p.locator(".qc").click();
+  await p.getByText("查看完整报告").click();
   await p.locator("summary").click();
   const report = await p.locator(".sheet").innerText();
   assert.match(report, /疑似硬切/);
@@ -131,7 +136,7 @@ try {
       mimeType: "application/zip",
       buffer: readFileSync(archive),
     });
-    await p.locator('[aria-label="导入"]:enabled').waitFor();
+    await p.locator('main[aria-busy="false"]').waitFor();
     await input.setInputFiles({
       name: "test.srt",
       mimeType: "text/plain",
@@ -147,6 +152,7 @@ try {
     await p.getByText("解组", { exact: true }).click();
     assert.equal(await rows.count(), 2);
     await p.locator(".qc").click();
+    await p.getByText("查看完整报告").click();
     await p.locator(".sheet summary").click();
     await p.getByText(/已自动处理/).waitFor();
     let picker = false;
@@ -184,10 +190,13 @@ try {
         }),
       );
     }, Array.from(wav));
-    await p.locator('.qc[title="音频质检"]').waitFor();
+    await p.locator('.qc[data-state="report"]').waitFor();
     await p.getByText("replacement.fixed.m4a", { exact: true }).waitFor();
     await p.locator(".v-dialog").waitFor({ state: "hidden" });
-    assert.match(await p.locator(".qc").innerText(), /仍需人工处理/);
+    assert.match(
+      await p.locator(".qc").getAttribute("aria-label"),
+      /仍需人工处理/,
+    );
     console.log("Report restored and source replaced");
   }
 } finally {

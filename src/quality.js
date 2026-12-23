@@ -1,18 +1,44 @@
-import { checkAudioSize, checkAudioSpan } from "./domain/audioLimits.js";
+import { cachedWaveform } from "./archive.js";
+import { projectWaveform } from "./waveform.js";
+import { checkSourceAudioSize, checkAudioSpan } from "./domain/audioLimits.js";
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import core from "@ffmpeg/core?url";
 import { QC_STANDARD, QC_BASIS } from "./domain/quality.js";
 const HEAD_SILENCE_LIMIT = 0.5;
 const TAIL_SILENCE_LIMIT = 2;
+export async function loadProjectAudio(file, onProgress, cache) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 90000);
+  try {
+    const data = await inspect(
+      file,
+      controller.signal,
+      null,
+      undefined,
+      false,
+      {
+        projectWave: onProgress,
+        cache,
+      },
+    );
+    return { file, ...data };
+  } catch (error) {
+    if (controller.signal.aborted) throw Error("工程音频加载超时");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function inspect(
   file,
   signal,
   repair,
   progress = () => {},
   encodeOnly = false,
-  { probeOnly = false, onProbed } = {},
+  { probeOnly = false, onProbed, projectWave, cache } = {},
 ) {
-  checkAudioSize(file.size);
+  checkSourceAudioSize(file.size);
   const ff = new FFmpeg();
   let wasmURL;
   let auxiliary;
@@ -22,7 +48,7 @@ export async function inspect(
   };
   signal.addEventListener("abort", stop);
   try {
-    progress(2, "加载质检引擎");
+    progress(2, repair || encodeOnly ? "加载转码引擎" : "加载质检引擎");
     const response = await fetch("/qc-0.13.0.wasm.bin", { signal });
     if (!response.ok) throw Error("FFmpeg download failed");
     const binary = await new Response(
@@ -135,6 +161,12 @@ export async function inspect(
       a.codec_name,
     );
     signal.throwIfAborted();
+    if (projectWave) {
+      if (a.codec_name !== "aac") throw Error("工程音频不是 AAC");
+      const wave = cachedWaveform(cache, duration);
+      if (wave) return { wave, duration: Math.round(duration * 1000) };
+      return await projectWaveform(ff, duration, signal, projectWave);
+    }
     if (probeOnly) return;
     onProbed?.();
     // Keep both full-track measurements continuous so R128 gating and peaks
@@ -324,7 +356,7 @@ export async function inspect(
       cut = last > -25 && last > before - 3;
       add(
         "末尾 200 ms",
-        fmt(last) + " dBFS" + (cut ? " · 疑似硬切" : ""),
+        fmt(last) + " dBFS" + (cut ? "（疑似硬切）" : ""),
         cut,
         true,
       );
@@ -348,7 +380,7 @@ export async function inspect(
         a.bit_rate && Math.round(a.bit_rate / 1000) + " kbps",
       ]
         .filter(Boolean)
-        .join(" · "),
+        .join("，"),
     };
   } finally {
     signal.removeEventListener("abort", stop);
