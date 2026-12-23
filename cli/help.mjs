@@ -1,3 +1,4 @@
+import { operations } from "../src/core.js";
 import layouts from "../src/layouts.json" with { type: "json" };
 export const print = (value) => console.log(JSON.stringify(value, null, 2));
 const string = { type: "string" };
@@ -148,8 +149,8 @@ const commands = {
   ],
   inspect: ["inspect INPUT.json", "输出可编辑的工程内容，省略媒体字节"],
   edit: [
-    "edit INPUT.json OUT.json [--patch changes.json] [--shift SECONDS] [--group 1-3] [--split 1]",
-    "patch 顶层字段覆盖，slides 整组替换，editor 和 background 合并。编号从 1 开始。拆分按时长均分。支持 --audio、--draft、--background、--mask、--layout、--source、--target。",
+    "edit INPUT.json OUT.json [--patch changes.json] [--ops ops.json] [--shift SECONDS] [--group 1-3] [--split 1]",
+    "--ops 接受操作数组（毫秒、从 0 编号），见 help --json 的 operations。patch 顶层字段覆盖，slides 整组替换，editor 和 background 合并。编号从 1 开始。解组恢复原时间。支持 --audio、--draft、--background、--mask、--layout、--source、--target。",
   ],
   extract: [
     "extract INPUT.json FILE [--asset audio|background]",
@@ -217,6 +218,7 @@ export function help(topic, json) {
       commands: selected,
       options,
       formats,
+      operations,
       quickstart,
       rules,
       io,

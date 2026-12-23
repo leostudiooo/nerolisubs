@@ -44,17 +44,27 @@ export async function inspect(file, signal, repair, progress = () => {}) {
           "0:a:0",
           "-af",
           filter,
+          "-ac",
+          "2",
+          "-ar",
+          "48000",
           "-c:a",
-          "pcm_s24le",
-          "fixed.wav",
+          "aac",
+          "-profile:a",
+          "aac_low",
+          "-b:a",
+          "256k",
+          "-map_metadata",
+          "-1",
+          "fixed.m4a",
         ])
       )
         throw Error("修复失败");
       return new File(
-        [await ff.readFile("fixed.wav")],
-        file.name.replace(/\.[^.]+$/, "") + ".fixed.wav",
+        [await ff.readFile("fixed.m4a")],
+        file.name.replace(/\.[^.]+$/, "") + ".fixed.m4a",
         {
-          type: "audio/wav",
+          type: "audio/mp4",
         },
       );
     }

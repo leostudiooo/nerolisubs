@@ -1,3 +1,4 @@
+import { applyEdits } from "../src/core.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { parse, serialize, body } from "../src/formats.js";
@@ -138,63 +139,31 @@ export function projectCommand(cmd, file, out, v) {
   }
   if (p.background && !p.background.data) throw Error("缺少背景数据");
   const { audioBase64, ...small } = p;
-  const { cues } = parse(
+  let { cues } = parse(
     JSON.stringify(small),
     "json",
     p.editor.mode || "auto",
     5000,
     0,
   );
-  if (v.shift) {
-    const dt = Math.round(number(v.shift, -Infinity) * 1000);
-    for (const c of cues) {
-      c.start += dt;
-      c.end += dt;
-    }
-  }
+  const ops = [];
+  if (v.shift)
+    ops.push({
+      op: "shift",
+      ms: Math.round(number(v.shift, -Infinity) * 1000),
+    });
   if (v.group) {
     const [a, b] = v.group.split("-").map(Number);
-    const list = cues.slice(a - 1, b);
-    if (
-      !Number.isInteger(a) ||
-      !Number.isInteger(b) ||
-      a < 1 ||
-      b <= a ||
-      b > cues.length ||
-      list.some((c) => c.type !== "lyric")
-    )
-      throw Error("请选择连续歌词，如 --group 1-3");
-    cues.splice(a - 1, list.length, {
-      ...list[0],
-      end: Math.max(...list.map((c) => c.end)),
-      lines: list.flatMap((c) =>
-        c.lines.map((line) => ({
-          sourceVariant: c.sourceVariant,
-          fontVariant: c.fontVariant,
-          ...line,
-        })),
-      ),
-    });
+    ops.push({ op: "group", first: a - 1, last: b - 1 });
   }
-  if (v.split) {
-    const i = Number(v.split) - 1,
-      c = cues[i];
-    if (c?.type !== "lyric" || c.lines.length < 2)
-      throw Error("请选择多组歌词");
-    const at = (k) =>
-      c.start + Math.round(((c.end - c.start) * k) / c.lines.length);
-    cues.splice(
-      i,
-      1,
-      ...c.lines.map((line, k) => ({
-        ...c,
-        id: undefined,
-        lines: [line],
-        start: at(k),
-        end: at(k + 1),
-      })),
-    );
+  if (v.split) ops.push({ op: "split", first: Number(v.split) - 1 });
+  if (v.ops) {
+    const batch = JSON.parse(read(v.ops));
+    if (!Array.isArray(batch) || !batch.length)
+      throw Error("请提供非空操作数组");
+    ops.push(...batch);
   }
+  if (ops.length) cues = applyEdits(cues, ops).cues;
   let end = 0,
     titleEnd = 0;
   for (const c of cues) {

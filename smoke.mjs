@@ -120,7 +120,7 @@ try {
   await page.getByText("完成", { exact: true }).click();
   await page.getByText("导出", { exact: true }).click();
   const promise = page.waitForEvent("download");
-  await page.getByText("生成器 JSON").click();
+  await page.getByText("工程 JSON").click();
   await (await promise).saveAs(dir + "/sample.json");
   let data = JSON.parse(fs.readFileSync(dir + "/sample.json"));
   assert.equal(data.slides[0].end, data.slides[1].start);

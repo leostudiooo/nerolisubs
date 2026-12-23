@@ -90,6 +90,14 @@ Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `
     nerolisubs render fixed.json show.mp4
     nerolisubs extract show.json original.wav
 
-inspect 省略媒体字节。编辑 changes.json 后用 edit 合并，slides 整组替换，editor 和 background 按字段合并。--group 1-3 合并连续歌词，--split 1 按组数均分时间。--shift=-0.2 提前 200 毫秒。质检、修复、预览和渲染使用桌面主程序，修复遇红项需检查后追加 --accept-risk。旧版仅存路径的工程可用 pack 和 --audio 升级。
+inspect 省略媒体字节。编辑 changes.json 后用 edit 合并，slides 整组替换，editor 和 background 按字段合并。--group 1-3 合并连续歌词，--split 1 恢复分组前时间。--shift=-0.2 提前 200 毫秒。质检、修复、预览和渲染使用桌面主程序，修复遇红项需检查后追加 --accept-risk。旧版仅存路径的工程可用 pack 和 --audio 升级。
 
 修复副本使用 M4A 封装 AAC-LC，48 kHz 双声道，目标 256 kbps。工程仅嵌入当前工作音频。修复后导出 MP4 直接复用 AAC 音轨。
+
+桌面版通过文件菜单打开、保存和另存为工程。快捷键为 Ctrl/⌘ O、Ctrl/⌘ S 和 Ctrl/⌘ Shift S。拖入工程后首次保存需选择位置。
+
+修复副本为 AAC-LC 音轨（M4A），工程只保存当前工作音频。共享时间轴操作在 src/core.js，输入为毫秒及从零开始的下标，CLI 对外使用秒和从一开始的编号。操作返回新时间轴，文件写入由调用方负责。
+
+脚本和 MCP 适配器可直接使用 src/core.js 导出的 applyEdits(cues, batch)。nerolisubs help --json 的 operations 给出批处理参数。nerolisubs edit show.json new.json --ops ops.json 读取同一批操作，使用从 0 开始的序号和整数毫秒。每步读取上一步排序后的时间轴，整批成功才写入新工程。例如 ops.json 可写为
+
+    [{"op":"retime","index":0,"start":0,"end":2500},{"op":"shift","ms":100}]

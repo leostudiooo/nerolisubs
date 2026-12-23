@@ -1,4 +1,9 @@
 import {
+  Input,
+  BlobSource,
+  MP4,
+  EncodedAudioPacketSource,
+  EncodedPacketSink,
   Output,
   BufferTarget,
   Mp4OutputFormat,
@@ -17,6 +22,15 @@ export async function renderMovie(
   target = "portrait",
 ) {
   const { width, height } = layouts[target];
+  // Keep the encoded samples and edit-list timestamps of the working M4A.
+  const input = new Input({ source: new BlobSource(file), formats: [MP4] });
+  const track = await input.getPrimaryAudioTrack().catch(() => null);
+  const config = await track?.getDecoderConfig();
+  const reuse =
+    config?.codec === "mp4a.40.2" &&
+    config.sampleRate === 48000 &&
+    config.numberOfChannels === 2 &&
+    meta.quality?.fixed === true;
   let buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
     await file.arrayBuffer(),
   );
@@ -31,10 +45,11 @@ export async function renderMovie(
   const channels = 2;
   if (
     !(await canEncodeVideo("avc", { width, height })) ||
-    !(await canEncodeAudio("aac", {
-      numberOfChannels: channels,
-      sampleRate: 48000,
-    }))
+    (!reuse &&
+      !(await canEncodeAudio("aac", {
+        numberOfChannels: channels,
+        sampleRate: 48000,
+      })))
   )
     throw new Error(
       "当前环境无法编码 H.264 / AAC，请使用支持这两种编码的 Chrome。",
@@ -61,7 +76,9 @@ export async function renderMovie(
     bitrate,
     hardwareAcceleration,
   });
-  const sound = new AudioBufferSource({ codec: "aac", bitrate: 256000 });
+  const sound = reuse
+    ? new EncodedAudioPacketSource("aac")
+    : new AudioBufferSource({ codec: "aac", bitrate: 256000 });
   output.addVideoTrack(video);
   output.addAudioTrack(sound);
   const end = buffer.duration * 1000;
@@ -94,13 +111,23 @@ export async function renderMovie(
       }
       video.close();
     }
-    await Promise.all([frames(), sound.add(buffer).then(() => sound.close())]);
+    async function audioFrames() {
+      if (reuse) {
+        const packets = new EncodedPacketSink(track);
+        for await (const packet of packets.packets()) {
+          await sound.add(packet, { decoderConfig: config });
+        }
+      } else await sound.add(buffer);
+      sound.close();
+    }
+    await Promise.all([frames(), audioFrames()]);
     await output.finalize();
     return new Blob([output.target.buffer], { type: "video/mp4" });
   } catch (error) {
     await output.cancel().catch(() => {});
     throw error;
   } finally {
+    input.dispose();
     renderer.remove();
   }
 }

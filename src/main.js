@@ -1,3 +1,4 @@
+import { workingReport } from "./core.js";
 import { createStage, layouts } from "./stage";
 import { createApp } from "vue";
 import "vuetify/styles";
@@ -67,14 +68,7 @@ if (window.__TAURI_INTERNALS__ && window.__NEROLI_RENDER__) {
             reader.onerror = reject;
             reader.readAsDataURL(fixed);
           });
-          const manual = result.level === 2;
-          meta.quality = {
-            ...result,
-            level: manual ? 2 : 0,
-            status: manual ? "仍需人工处理" : "已修复",
-            fixed: true,
-            items: result.items.filter((i) => i.level !== 1),
-          };
+          meta.quality = workingReport(result);
         } else meta.quality = result;
         return invoke(
           "render_save",

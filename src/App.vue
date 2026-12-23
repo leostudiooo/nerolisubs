@@ -387,31 +387,7 @@ function editDraft(e) {
   }
   draftSelection(e.target);
 }
-function splitCue(c) {
-  const { members, lines, id, ...rest } = c;
-  if (
-    !Array.isArray(members) ||
-    members.reduce((n, m) => n + m.count, 0) !== lines.length
-  )
-    return lines.map((line, i) => ({
-      ...rest,
-      ...(i === 0 ? { id } : {}),
-      lines: [line],
-    }));
-  let pos = 0;
-  return members.map(({ count, from, to, ...original }) => {
-    const start = c.start + Math.round(from * (c.end - c.start));
-    return {
-      ...original,
-      start: Math.min(start, c.end - 1),
-      end: Math.max(
-        Math.min(start + 1, c.end),
-        c.start + Math.round(to * (c.end - c.start)),
-      ),
-      lines: lines.slice(pos, (pos += count)),
-    };
-  });
-}
+import { applyEdits, workingReport } from "./core.js";
 function groupSelection(split) {
   const ids = chosen.value;
   if (!ids.length || view.value === "time" || pending.value) return;
@@ -449,37 +425,14 @@ function groupSelection(split) {
   if (list.some((c) => c.type !== "lyric"))
     return message("只能对普通字幕分组");
   save();
-  let replacements;
-  if (split)
-    replacements = list.flatMap((c) =>
-      c.members || c.lines.length > 1 ? splitCue(c) : toRaw(c),
-    );
-  else {
-    const start = list[0].start,
-      end = Math.max(...list.map((c) => c.end));
-    const parts = list.flatMap((c) => (c.members ? splitCue(c) : [c]));
-    const members = parts.map(
-      ({ lines, start: a, end: b, openEnd, lrcUntil, ...info }) => ({
-        ...info,
-        count: lines.length,
-        from: (a - start) / (end - start),
-        to: (b - start) / (end - start),
-      }),
-    );
-    replacements = [
-      {
-        type: "lyric",
-        start,
-        end,
-        lines: parts.flatMap((c) => c.lines),
-        members,
-      },
-    ];
-  }
-  cues.value = [
-    ...cues.value.filter((c) => !list.includes(c)),
-    ...replacements,
-  ].sort((a, b) => a.start - b.start);
+  const { cues: updated, replacements } = applyEdits(cues.value, [
+    {
+      op: split ? "split" : "group",
+      first: ids[0],
+      last: ids.at(-1),
+    },
+  ]);
+  cues.value = updated;
   chosen.value = cues.value.flatMap((c, i) =>
     replacements.includes(toRaw(c)) ? [i] : [],
   );
@@ -744,7 +697,7 @@ function embed(file) {
     reader.readAsDataURL(file);
   });
 }
-async function files(list) {
+async function files(list, nativeOpen = false) {
   if (introActive.value && list.length) closeIntro();
   if (busy.value) return;
   let importedAudio = false;
@@ -817,6 +770,7 @@ async function files(list) {
         past.value = [];
         future.value = [];
       } else save();
+      if (ext === "json" && !nativeOpen) nativeDocument = false;
       delete result.meta.audioBase64;
       delete result.meta.editor;
       delete result.meta.quality;
@@ -842,8 +796,9 @@ async function files(list) {
       if (pageEnd(0) > 0) modal.value = "添加标题页？";
       else message("片头已占用。留出空白后，可在字幕栏点 + 添加标题页");
     }
+    return true;
   } catch (e) {
-    message(e.message);
+    message(e.message || String(e));
   } finally {
     busy.value = false;
     input.value.value = "";
@@ -895,17 +850,7 @@ async function preflight(file) {
         const result = await inspect(file, signal, plan, updateCheck);
         signal.throwIfAborted();
         if (plan) {
-          const manual = plan.items.filter((i) => i.level === 2);
-          return {
-            file: result,
-            report: {
-              ...plan,
-              fixed: true,
-              level: manual.length ? 2 : 0,
-              status: manual.length ? "仍需人工处理" : "已修复",
-              items: plan.items.filter((i) => i.level !== 1),
-            },
-          };
+          return { file: result, report: workingReport(plan) };
         }
         report = result;
       } catch (error) {
@@ -992,7 +937,7 @@ async function exportMovie() {
   try {
     const file = mediaFile;
     const [items, settings] = JSON.parse(
-      JSON.stringify([cues.value, meta.value]),
+      JSON.stringify([cues.value, { ...meta.value, quality: quality.value }]),
     );
     const { renderMovie } = await import("./movie.js");
     const blob = await renderMovie(
@@ -1014,7 +959,31 @@ async function exportMovie() {
     rendering.value = null;
   }
 }
-async function download(ext) {
+let nativeDocument = false;
+const fileBusy = ref(false);
+async function fileAction(action) {
+  if (fileBusy.value || busy.value || rendering.value !== null) return;
+  modal.value = "";
+  const invoke = window.__TAURI_INTERNALS__.invoke;
+  fileBusy.value = true;
+  try {
+    if (action === "open") {
+      const bytes = await invoke("open_project");
+      if (
+        bytes.byteLength &&
+        (await files([new File([bytes], "project.json")], true))
+      ) {
+        await invoke("accept_project");
+        nativeDocument = true;
+      }
+    } else await download("json", action);
+  } catch (e) {
+    message(String(e));
+  } finally {
+    fileBusy.value = false;
+  }
+}
+async function download(ext, action) {
   try {
     const project =
       ext === "json"
@@ -1041,6 +1010,17 @@ async function download(ext) {
       project,
       ext === "json" ? 0 : total.value,
     );
+    if (action) {
+      const saved = await window.__TAURI_INTERNALS__.invoke("save_project", {
+        data: s,
+        asNew: action === "as" || !nativeDocument,
+      });
+      if (saved) {
+        nativeDocument = true;
+        message("工程已保存");
+      }
+      return;
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
       new Blob([s], { type: "text/plain;charset=utf-8" }),
@@ -1050,7 +1030,7 @@ async function download(ext) {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     modal.value = "";
   } catch (e) {
-    message(e.message);
+    message(e.message || String(e));
   }
 }
 function finish(at) {
@@ -1064,6 +1044,18 @@ function finish(at) {
   );
 }
 function key(e) {
+  if (
+    desktop &&
+    !introActive.value &&
+    !modal.value &&
+    (e.metaKey || e.ctrlKey) &&
+    ["KeyO", "KeyS"].includes(e.code)
+  ) {
+    e.preventDefault();
+    if (!e.repeat)
+      fileAction(e.code === "KeyO" ? "open" : e.shiftKey ? "as" : "save");
+    return;
+  }
   if (introActive.value) {
     if (e.code === "Escape") closeIntro();
     return;
@@ -1179,6 +1171,9 @@ onUnmounted(() => {
     </div>
     <header :inert="introActive">
       <img src="../mark.svg" width="32" /><strong>NeroliSubs</strong>
+      <v-btn v-if="desktop" :disabled="busy || fileBusy" @click="modal = '文件'"
+        >文件</v-btn
+      >
       <v-btn
         v-if="(quality || checkingFile) && !introActive"
         class="qc"
@@ -1566,7 +1561,12 @@ onUnmounted(() => {
           <div class="space" />
           <v-btn icon @click="dismiss"><X /></v-btn>
         </div>
-        <template v-if="modal === '添加标题页？'">
+        <template v-if="modal === '文件'">
+          <v-btn @click="fileAction('open')">打开工程　⌘ / Ctrl O</v-btn>
+          <v-btn @click="fileAction('save')">保存　⌘ / Ctrl S</v-btn>
+          <v-btn @click="fileAction('as')">另存为　⌘ / Ctrl Shift S</v-btn>
+        </template>
+        <template v-else-if="modal === '添加标题页？'">
           <p>
             从片头开始，显示 {{ pageEnd(0) / 1000 }} 秒。稍后可在时间轴调整。
           </p>

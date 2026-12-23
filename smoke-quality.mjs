@@ -48,7 +48,35 @@ try {
   await p.getByText("自动修复并继续", { exact: true }).click();
   await p.getByText("确认继续", { exact: true }).click();
   await p.getByText("跳过", { exact: true }).click();
-  assert.match(await p.locator(".filename").innerText(), /fixed.wav/);
+  assert.match(await p.locator(".filename").innerText(), /fixed.m4a/);
+  async function download(button) {
+    await p.getByRole("button", { name: "导出", exact: true }).click();
+    const pending = p.waitForEvent("download");
+    await p.getByRole("button", { name: button }).click();
+    return (await pending).path();
+  }
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const json = await download(/工程 JSON/);
+  const project = JSON.parse(readFileSync(json));
+  const m4a = json + ".m4a";
+  writeFileSync(m4a, Buffer.from(project.audioBase64, "base64"));
+  const packetHash = (f) =>
+    execFileSync("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-i",
+      f,
+      "-map",
+      "0:a",
+      "-c",
+      "copy",
+      "-f",
+      "hash",
+      "-",
+    ]).toString();
+  const mp4 = await download(/^MP4 /);
+  assert.equal(packetHash(mp4), packetHash(m4a));
+  console.log("AAC packets identical");
 } finally {
   await b.close();
 }

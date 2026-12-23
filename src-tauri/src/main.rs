@@ -1,3 +1,4 @@
+mod project;
 mod render;
 use std::{
     env,
@@ -118,7 +119,7 @@ fn main() -> ExitCode {
 
 fn launch(job: Option<render::Job>) -> ExitCode {
     let mut context = tauri::generate_context!();
-    let mut builder = tauri::Builder::default();
+    let mut builder = tauri::Builder::default().manage(project::Document::default());
     if let Some(job) = job {
         context.config_mut().app.windows[0].create = false;
         builder = builder.manage(job).setup(|app| {
@@ -135,6 +136,9 @@ fn launch(job: Option<render::Job>) -> ExitCode {
     }
     builder
         .invoke_handler(tauri::generate_handler![
+            project::open_project,
+            project::accept_project,
+            project::save_project,
             font_cache,
             desktop_info,
             open_github,

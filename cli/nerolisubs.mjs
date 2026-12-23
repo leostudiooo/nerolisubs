@@ -20,6 +20,7 @@ function main() {
       "at",
       "asset",
       "patch",
+      "ops",
       "shift",
       "group",
       "split",
