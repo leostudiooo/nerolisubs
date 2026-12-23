@@ -5,6 +5,7 @@ import { extname, basename, resolve, dirname } from "node:path";
 import { parse, serialize, body } from "../src/formats.js";
 import layouts from "../src/layouts.json" with { type: "json" };
 import { help, schema, example, print } from "./help.mjs";
+import { projectCommand } from "./project.mjs";
 function main() {
   const options = Object.fromEntries(
     [
@@ -16,6 +17,15 @@ function main() {
       "duration",
       "audio",
       "output",
+      "at",
+      "asset",
+      "patch",
+      "shift",
+      "group",
+      "split",
+      "background",
+      "mask",
+      "draft",
     ].map((key) => [key, { type: "string" }]),
   );
   const {
@@ -26,6 +36,7 @@ function main() {
       ...options,
       help: { type: "boolean" },
       json: { type: "boolean" },
+      "accept-risk": { type: "boolean" },
     },
     allowPositionals: true,
   });
@@ -36,6 +47,7 @@ function main() {
       throw Error("请用 > 重定向输出，例如 nerolisubs example > song.json");
     return print(command === "schema" ? schema : example);
   }
+  if (!rest.length && projectCommand(command, file, out, v)) return;
   const ext = (f) =>
     extname(f || "")
       .slice(1)
@@ -102,6 +114,7 @@ function main() {
   if (command === "render") {
     if (!process.env.NEROLI_RENDER_PLAN)
       throw Error("请通过 NeroliSubs 桌面版主程序运行 render");
+    if (v.audio) delete meta.audioBase64;
     const audio = v.audio
       ? resolve(v.audio)
       : meta.audio
@@ -115,6 +128,10 @@ function main() {
         meta: { ...meta, sourceVariant, fontVariant, layout },
       }),
     );
+  }
+  if (v.audio) {
+    delete meta.audioBase64;
+    delete meta.quality;
   }
   writeFileSync(
     out,

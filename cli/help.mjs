@@ -81,6 +81,23 @@ export const schema = {
   required: ["slides"],
   properties: {
     title: string,
+    nerolisubs: { const: 1 },
+    audioBase64: {
+      type: "string",
+      contentEncoding: "base64",
+      description: "嵌入音频优先于路径",
+    },
+    audioType: string,
+    editor: {
+      type: "object",
+      properties: {
+        draft: string,
+        joins: { type: "array", items: { type: "integer", minimum: 1 } },
+        mode: { enum: ["auto", "zh", "en", "en-zh", "zh-en"] },
+        limit: { type: "number", minimum: 0.1, maximum: 60 },
+      },
+    },
+    quality: { type: ["object", "null"] },
     audio: string,
     output: string,
     ...variants,
@@ -102,7 +119,7 @@ export const schema = {
     },
     slides: {
       type: "array",
-      minItems: 1,
+      minItems: 0,
       items: {
         oneOf: [
           slide(
@@ -121,6 +138,32 @@ export const schema = {
   examples: [example],
 };
 const commands = {
+  init: [
+    "init OUT.json [--audio FILE] [--draft FILE.txt] [--background PHOTO]",
+    "新建工程，媒体自动内嵌",
+  ],
+  pack: [
+    "pack INPUT OUT.json [--audio FILE] [--background PHOTO] [--mask on|off]",
+    "从字幕或工程打包，缺少音频时请指定 --audio",
+  ],
+  inspect: ["inspect INPUT.json", "输出可编辑的工程内容，省略媒体字节"],
+  edit: [
+    "edit INPUT.json OUT.json [--patch changes.json] [--shift SECONDS] [--group 1-3] [--split 1]",
+    "patch 顶层字段覆盖，slides 整组替换，editor 和 background 合并。编号从 1 开始。拆分按时长均分。支持 --audio、--draft、--background、--mask、--layout、--source、--target。",
+  ],
+  extract: [
+    "extract INPUT.json FILE [--asset audio|background]",
+    "按原始字节提取媒体",
+  ],
+  qc: ["qc INPUT.json|AUDIO [--audio FILE]", "桌面版 FFmpeg 质检，输出 JSON"],
+  fix: [
+    "fix INPUT.json OUT.json [--accept-risk]",
+    "桌面版修复副本，红项需明确确认",
+  ],
+  preview: [
+    "preview INPUT.json OUT.png [--at SECONDS]",
+    "桌面版输出指定时间画面和安全区提示",
+  ],
   help: [
     "help [COMMAND] [--json]",
     "查看命令，--json 包含 Schema 和完整项目示例",
@@ -151,6 +194,10 @@ const options = {
   "--json": "帮助与错误使用 JSON",
 };
 const quickstart = [
+  "nerolisubs pack lyrics.srt show.json --audio song.wav --background stage.jpg --layout led --mask off",
+  "nerolisubs inspect show.json",
+  "nerolisubs edit show.json ready.json --shift 0.25",
+  "nerolisubs render ready.json show.mp4",
   "nerolisubs example > song.json",
   "nerolisubs check song.json --duration 12",
   "nerolisubs convert song.json song.srt",

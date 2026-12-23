@@ -736,6 +736,14 @@ async function loadAudio(file) {
   cap();
   timeline.value.reveal(0);
 }
+function embed(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
 async function files(list) {
   if (introActive.value && list.length) closeIntro();
   if (busy.value) return;
@@ -776,7 +784,42 @@ async function files(list) {
         limit.value * 1000,
         total.value,
       );
-      save();
+      const { audioBase64, editor, quality: storedReport } = result.meta;
+      if (ext === "json" && result.meta.nerolisubs === 1) {
+        if (audioBase64 && !importedAudio) {
+          const bytes = Uint8Array.fromBase64
+            ? Uint8Array.fromBase64(audioBase64)
+            : Uint8Array.from(atob(audioBase64), (c) => c.charCodeAt(0));
+          const restored = new File(
+            [bytes],
+            result.meta.audio?.split(/[\\/]/).pop() || "song.wav",
+            { type: result.meta.audioType || "audio/wav" },
+          );
+          await loadAudio(restored);
+          quality.value = storedReport || null;
+        } else if (!importedAudio && mediaFile) {
+          audio.pause();
+          URL.revokeObjectURL(audio.src);
+          audio.removeAttribute("src");
+          audio.load();
+          mediaFile = null;
+          peaks.value = null;
+          quality.value = null;
+          name.value = "";
+          total.value = 0;
+          now.value = 0;
+        }
+        draft.value = editor?.draft || "";
+        joins.value = editor?.joins || [];
+        mode.value = editor?.mode || "auto";
+        limit.value = editor?.limit ?? 5;
+        editing.value = !draft.value;
+        past.value = [];
+        future.value = [];
+      } else save();
+      delete result.meta.audioBase64;
+      delete result.meta.editor;
+      delete result.meta.quality;
       cues.value = result.cues;
       if (ext === "json")
         meta.value = {
@@ -784,11 +827,14 @@ async function files(list) {
           ...result.meta,
           fontVariant: result.meta.fontVariant || "sc",
         };
-      if (importedAudio && quality.value?.fixed)
-        meta.value.audio = "./" + mediaFile.name;
+      if (importedAudio && mediaFile) meta.value.audio = "./" + mediaFile.name;
       tab.value = "轴";
       timelineFocus();
-      select(cues.value[0]);
+      if (cues.value.length) select(cues.value[0]);
+      else {
+        selected.value = null;
+        tab.value = "稿";
+      }
       if (ext === "lrc")
         message("已导入 LRC · 单句最长 " + limit.value + " 秒，可在设置中调整");
     }
@@ -968,9 +1014,33 @@ async function exportMovie() {
     rendering.value = null;
   }
 }
-function download(ext) {
+async function download(ext) {
   try {
-    const s = serialize(cues.value, ext, meta.value, total.value);
+    const project =
+      ext === "json"
+        ? {
+            ...meta.value,
+            nerolisubs: 1,
+            editor: {
+              draft: draft.value,
+              joins: joins.value,
+              mode: mode.value,
+              limit: limit.value,
+            },
+            quality: quality.value,
+          }
+        : meta.value;
+    if (ext === "json" && mediaFile) {
+      project.audio = "./" + mediaFile.name;
+      project.audioType = mediaFile.type;
+      project.audioBase64 = await embed(mediaFile);
+    }
+    const s = serialize(
+      cues.value,
+      ext,
+      project,
+      ext === "json" ? 0 : total.value,
+    );
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
       new Blob([s], { type: "text/plain;charset=utf-8" }),
@@ -1177,7 +1247,7 @@ onUnmounted(() => {
         variant="flat"
         color="primary"
         aria-label="导出"
-        :disabled="!cues.length"
+        :disabled="!cues.length && !draft && !name"
         @click="modal = '导出'"
         ><Download /><span>导出</span></v-btn
       >
@@ -1773,7 +1843,7 @@ onUnmounted(() => {
           <v-btn
             variant="tonal"
             v-for="(label, k) in {
-              json: '生成器 JSON',
+              json: '工程 JSON',
               srt: 'SubRip · SRT',
               vtt: 'WebVTT',
               lrc: 'LRC · 仅开始时间',

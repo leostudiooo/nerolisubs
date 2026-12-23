@@ -170,7 +170,8 @@ export function parse(text, ext, mode, limit, total = 0) {
         add(ms(match[1]), ms(match[2]), match[3].replace(/<[^>]+>/g, ""));
     }
   }
-  if (!cues.length) throw Error("没有读到字幕，请检查文件格式");
+  if (!cues.length && !(ext === "json" && meta.nerolisubs === 1))
+    throw Error("没有读到字幕，请检查文件格式");
   if (
     cues.some(
       (c) => !(c.start >= 0 && c.end > c.start && Number.isFinite(c.end)),
@@ -180,7 +181,7 @@ export function parse(text, ext, mode, limit, total = 0) {
   return { meta, cues: cues.sort((a, b) => a.start - b.start) };
 }
 export function serialize(cues, ext, meta, total) {
-  if (!cues.length) throw Error("请先添加字幕");
+  if (!cues.length && ext !== "json") throw Error("请先添加字幕");
   if (ext === "json") {
     const slides = [];
     for (const [i, c] of cues.entries()) {

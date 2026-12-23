@@ -93,7 +93,12 @@ fn main() -> ExitCode {
                 println!("nerolisubs {}", context.package_info().version);
                 return ExitCode::SUCCESS;
             }
-            if args.first().is_some_and(|x| x == "render") && !args.iter().any(|x| x == "--help") {
+            if args.first().is_some_and(|x| {
+                ["render", "preview", "qc", "fix"]
+                    .iter()
+                    .any(|name| x == *name)
+            }) && !args.iter().any(|x| x == "--help")
+            {
                 return match render::plan(&args) {
                     Ok(job) => launch(Some(job)),
                     Err(error) => {
@@ -136,6 +141,8 @@ fn launch(job: Option<render::Job>) -> ExitCode {
             render::render_plan,
             render::render_audio,
             render::render_save,
+            render::report,
+            render::preview_warning,
             render::render_error
         ])
         .run(context)

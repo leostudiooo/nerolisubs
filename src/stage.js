@@ -147,7 +147,9 @@ export async function createStage(
     remove: () => frame.remove(),
     async paint(ctx, items, meta) {
       renderBlocks(frame, stage, items, meta);
-      await draw(ctx, undefined, meta);
+      let overflow = false;
+      await draw(ctx, undefined, meta, (value) => (overflow = value));
+      return overflow;
     },
   };
   async function draw(ctx, current = () => true, meta, warn) {

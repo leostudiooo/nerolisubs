@@ -61,7 +61,7 @@ Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `
 
 横屏标题和字幕从画面顶部 8% 开始，超出上半屏时预览提示，保留字号和完整排版。顶栏「背景」支持 JPEG、PNG 和 WebP，可调整位置和亮度。关闭「背景蒙版」可同时移除顶部渐暗和渐进模糊。项目 JSON 内嵌图片和设置，桌面命令行 render 读取同一份项目。
 
-导入音频时自动质检。绿色通过后自动关闭，黄色可修复，红色须确认后继续。修复生成独立 WAV，直接用于打轴和导出，不复检。点击质检状态可保存副本，供项目重载和命令行使用。MP4 使用 48 kHz 双声道 AAC-LC，目标码率 256 kbps。
+导入音频时自动质检。绿色通过后自动关闭，黄色可修复，红色须确认后继续。修复生成独立 M4A，直接用于打轴和导出，不复检。工程会内嵌当前使用的修复副本。MP4 使用 48 kHz 双声道 AAC-LC，目标码率 256 kbps。
 
 ## 命令行快速开始
 
@@ -74,3 +74,22 @@ Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `
     nerolisubs render song.json song.mp4 --audio song.wav
 
 编辑器可在项目根对象添加 `"$schema": "./nerolisubs.schema.json"`。Schema 描述新项目结构，旧项目仍可导入。check 单独检查时间和标题重叠，追加 --json 可让错误以 JSON 写入 stderr。原文用 en，译文用 zh，时间单位为秒。生成视频需桌面版。
+
+
+## 可移植工程
+
+在导出菜单选择「工程 JSON」。音频、静态背景、标题、字幕起止秒数、分组、未打轴文稿、字形和版式随工程保存。未加载音频也可保存草稿。音频用 audioBase64，图片用 background.data 的 Data URL，Base64 约增加三分之一体积。字体沿用本地缓存和按需下载。请只分享有权分发的素材。
+
+    nerolisubs init draft.json --draft lyrics.txt --audio song.wav
+    nerolisubs pack lyrics.srt show.json --audio song.wav --layout led --background stage.jpg --mask off
+    nerolisubs inspect show.json > changes.json
+    nerolisubs edit show.json revised.json --patch changes.json --shift 0.25
+    nerolisubs qc revised.json
+    nerolisubs fix revised.json fixed.json
+    nerolisubs preview fixed.json frame.png --at 3
+    nerolisubs render fixed.json show.mp4
+    nerolisubs extract show.json original.wav
+
+inspect 省略媒体字节。编辑 changes.json 后用 edit 合并，slides 整组替换，editor 和 background 按字段合并。--group 1-3 合并连续歌词，--split 1 按组数均分时间。--shift=-0.2 提前 200 毫秒。质检、修复、预览和渲染使用桌面主程序，修复遇红项需检查后追加 --accept-risk。旧版仅存路径的工程可用 pack 和 --audio 升级。
+
+修复副本使用 M4A 封装 AAC-LC，48 kHz 双声道，目标 256 kbps。工程仅嵌入当前工作音频。修复后导出 MP4 直接复用 AAC 音轨。

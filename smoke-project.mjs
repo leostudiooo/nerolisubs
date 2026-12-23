@@ -1,0 +1,104 @@
+import { chromium } from "playwright-core";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+const cwd = mkdtempSync(join(tmpdir(), "nerolisubs-"));
+const file = (n) => join(cwd, n);
+const cli = (...args) =>
+  execFileSync(process.execPath, [resolve("cli/nerolisubs.mjs"), ...args], {
+    cwd,
+  });
+const b = await chromium.launch({ channel: "chrome" });
+try {
+  execFileSync("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=duration=4",
+    file("song.wav"),
+  ]);
+  execFileSync("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=blue:s=640x360",
+    "-frames:v",
+    "1",
+    file("stage.png"),
+  ]);
+  writeFileSync(file("words.txt"), "未完成文稿");
+  writeFileSync(
+    file("in.srt"),
+    "1\n00:00:00,000 --> 00:00:01,000\n灯光\n\n2\n00:00:01,000 --> 00:00:02,000\n潮声",
+  );
+  cli(
+    "pack",
+    "in.srt",
+    "a.json",
+    "--audio",
+    "song.wav",
+    "--background",
+    "stage.png",
+    "--draft",
+    "words.txt",
+    "--layout",
+    "led",
+    "--mask",
+    "off",
+  );
+  const small = cli("inspect", "a.json");
+  assert.ok(small.length < 3000);
+  writeFileSync(file("patch.json"), small);
+  cli(
+    "edit",
+    "a.json",
+    "b.json",
+    "--patch",
+    "patch.json",
+    "--group",
+    "1-2",
+    "--shift",
+    "0.25",
+  );
+  const p = await b.newPage();
+  p.setDefaultTimeout(6000);
+  p.on("pageerror", console.error);
+  await p.addInitScript(() =>
+    localStorage.setItem("nerolisubs.intro.v1", "seen"),
+  );
+  await p.goto(process.env.NEROLI_URL || "http://localhost:5289");
+  await p.locator("input[type=file]").first().setInputFiles(file("b.json"));
+  await p.locator(".filename").filter({ hasText: "song.wav" }).waitFor();
+  await p.getByRole("button", { name: "导出", exact: true }).click();
+  const download = p.waitForEvent("download");
+  await p.getByText("工程 JSON", { exact: true }).click();
+  await (await download).saveAs(file("saved.json"));
+  const data = JSON.parse(readFileSync(file("saved.json")));
+  assert.equal(data.editor.draft, "未完成文稿");
+  assert.equal(data.layout, "led");
+  assert.equal(data.background.mask, false);
+  assert.equal(data.slides[0].start, 0.25);
+  assert.equal(data.slides[0].lines.length, 2);
+  for (const [asset, name] of [
+    ["audio", "song.wav"],
+    ["background", "stage.png"],
+  ]) {
+    cli("extract", "saved.json", "copy" + name, "--asset", asset);
+    assert.deepEqual(
+      readFileSync(file("copy" + name)),
+      readFileSync(file(name)),
+    );
+  }
+  cli("edit", "saved.json", "split.json", "--split", "1");
+  assert.equal(JSON.parse(cli("check", "split.json")).count, 2);
+  console.log("Project roundtrip passed");
+} finally {
+  await b.close();
+  rmSync(cwd, { recursive: true, force: true });
+}

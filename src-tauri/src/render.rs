@@ -24,13 +24,16 @@ pub fn plan(args: &[std::ffi::OsString]) -> Result<Job, Box<dyn std::error::Erro
             .to_string()
             .into());
     }
-    let plan: Value = serde_json::from_slice(&result.stdout)?;
-    let audio = PathBuf::from(plan["audio"].as_str().ok_or("缺少音频路径")?);
+    let mut plan: Value = serde_json::from_slice(&result.stdout)?;
+    let audio = PathBuf::from(plan["audio"].as_str().unwrap_or_default());
+    if plan["action"].is_null() {
+        plan["action"] = Value::from("render");
+    }
     let out = PathBuf::from(plan["out"].as_str().ok_or("缺少输出路径")?);
-    if !audio.is_file() {
+    if plan["action"] == "render" && !plan["meta"]["audioBase64"].is_string() && !audio.is_file() {
         return Err(format!("找不到音频 {}", audio.display()).into());
     }
-    if out.exists() {
+    if plan["action"] != "qc" && out.exists() {
         return Err(format!("输出已存在 {}", out.display()).into());
     }
     Ok(Job { plan, audio, out })
@@ -57,7 +60,7 @@ pub fn render_save(
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("未收到 MP4 数据".into());
     };
-    if bytes.get(4..8) != Some(b"ftyp") {
+    if job.plan["action"] == "render" && bytes.get(4..8) != Some(b"ftyp") {
         return Err("MP4 文件头无效".into());
     }
     let mut file = fs::OpenOptions::new()
@@ -80,6 +83,23 @@ pub fn render_save(
 
 #[tauri::command]
 pub fn render_error(app: AppHandle, _job: State<'_, Job>, message: String) {
-    eprintln!("MP4 导出失败 · {message}");
+    eprintln!("处理失败 · {message}");
     app.exit(1)
+}
+
+#[tauri::command]
+pub fn report(app: AppHandle, job: State<'_, Job>, value: Value) -> Result<(), String> {
+    if job.plan["action"] != "qc" {
+        return Err("无效任务".into());
+    }
+    println!("{}", value);
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn preview_warning(over: bool) {
+    if over {
+        eprintln!("超出上半屏安全区");
+    }
 }
