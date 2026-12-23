@@ -857,6 +857,13 @@ function selectRange(ids) {
       ?.scrollIntoView({ block: "nearest" }),
   );
 }
+function toggleSelection(c) {
+  const index = cues.value.indexOf(c);
+  if (index < 0) return;
+  closeCueEditor();
+  tab.value = "轴";
+  pick(index, { metaKey: true });
+}
 function extendSelection(c) {
   const index = cues.value.indexOf(c);
   if (index < 0) return;
@@ -2408,6 +2415,7 @@ onUnmounted(() => {
       :selection="view === '轴' ? chosen : []"
       @select-range="selectRange"
       @extend-selection="extendSelection"
+      @toggle-selection="toggleSelection"
       @select="timelineSelect"
       @edit="openCueEditor"
       @zoom="zoom = $event"
@@ -2834,9 +2842,10 @@ onUnmounted(() => {
         <template v-else-if="modal === '快捷键'"
           ><p>
             从字幕轨空白处拖动框选，按住 ⌘ / Ctrl
-            可从字幕块开始。字幕块和列表均可按 Shift 连选。{{ modifier }}A
-            全选，{{ modifier }}Shift+A 反选。Ctrl / ⌘ + G 分组，加 Shift
-            解除分组。
+            可从字幕块开始。字幕块和列表均可按 Shift 连选，按住
+            {{ modifier }} 单击可加选或取消单项。{{ modifier }}A 全选，{{
+              modifier
+            }}Shift+A 反选。Ctrl / ⌘ + G 分组，加 Shift 解除分组。
           </p>
           <p>空格　播放或暂停</p>
           <p>J / K　按住开始，松开结束。按住一个键时按下另一个键，连续切句。</p>

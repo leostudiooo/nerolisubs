@@ -479,7 +479,23 @@ try {
   await page.keyboard.press("Meta+a");
   await page.keyboard.press("Meta+Shift+a");
   assert.equal(await page.locator(".clip.selected").count(), 0);
-  console.log("Select all and invert passed");
+  const beforeToggle = await clock.innerText();
+  await page.keyboard.press("Meta+a");
+  await clips.nth(1).click({ modifiers: ["Meta"] });
+  assert.deepEqual(await page.locator(".clip.selected").allInnerTexts(), [
+    "A",
+    "C",
+  ]);
+  assert.equal(await page.locator(".item.current").count(), 2);
+  await clips.first().click({ modifiers: ["Control"] });
+  assert.deepEqual(await page.locator(".clip.selected").allInnerTexts(), ["C"]);
+  await clips.nth(1).click({ modifiers: ["Meta"] });
+  assert.deepEqual(await page.locator(".clip.selected").allInnerTexts(), [
+    "B",
+    "C",
+  ]);
+  assert.equal(await clock.innerText(), beforeToggle);
+  console.log("Select all, invert and individual toggle passed");
 } finally {
   await page.screenshot({ path: dir + "/sample.png" });
   await browser.close();

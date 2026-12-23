@@ -20,6 +20,7 @@ const emit = defineEmits([
   "select",
   "selectRange",
   "extendSelection",
+  "toggleSelection",
   "seek",
   "create",
   "resize",
@@ -257,7 +258,8 @@ function nearestBoundary(time, except) {
 }
 const highlighted = computed(() => {
   const d = drag.value;
-  if (d?.op !== "range") return new Set(p.selection);
+  if (d?.op !== "range" || (d.toggle && d.start === d.end))
+    return new Set(p.selection);
   const ids = new Set();
   if (d.start < d.end)
     p.cues.forEach((cue, i) => {
@@ -267,7 +269,8 @@ const highlighted = computed(() => {
 });
 function down(e, c, op = "draw") {
   if (e.button !== 0 || p.pending || drag.value) return;
-  if (c && (e.metaKey || e.ctrlKey)) {
+  const toggle = c && (e.metaKey || e.ctrlKey) ? c : null;
+  if (toggle) {
     c = null;
     op = "range";
   }
@@ -285,7 +288,7 @@ function down(e, c, op = "draw") {
     highlighted.value.has(p.cues.indexOf(c))
       ? new Set(p.selection)
       : null;
-  if (!group && (c || op === "range")) emit("select", c);
+  if (!toggle && !group && (c || op === "range")) emit("select", c);
   let prevEnd = 0,
     nextStart = p.duration;
   if (c) {
@@ -295,6 +298,7 @@ function down(e, c, op = "draw") {
   }
   if (op === "draw") t = nearestBoundary(t);
   drag.value = {
+    toggle,
     c,
     op,
     t,
@@ -357,6 +361,11 @@ function move(e) {
 function up(e) {
   const d = drag.value;
   if (!d) return;
+  if (d.toggle && Math.abs(e.clientX - d.x) < 3) {
+    drag.value = null;
+    emit("toggleSelection", d.toggle);
+    return;
+  }
   if (d.group) {
     const click = Math.abs(e.clientX - d.x) < 3;
     if (!click) move(e);
