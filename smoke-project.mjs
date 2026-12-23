@@ -1,4 +1,4 @@
-import { packProject, unpackProject } from "./src/archive.js";
+import { readArchive, packProject, unpackProject } from "./src/archive.js";
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
@@ -75,7 +75,11 @@ try {
   );
   await p.goto(process.env.NEROLI_URL || "http://localhost:5289");
   await p.locator("input[type=file]").first().setInputFiles(file("b.json"));
-  await p.locator(".filename").filter({ hasText: "song.wav" }).waitFor();
+  await p.locator('.qc[data-state="report"]').waitFor();
+  await p
+    .locator(".filename")
+    .filter({ hasText: /^song(\.fixed)?\.m4a$/ })
+    .waitFor();
   await p.getByRole("button", { name: "导出", exact: true }).click();
   const download = p.waitForEvent("download");
   await p.getByText("NeroliSubs 工程", { exact: true }).click();
@@ -86,16 +90,57 @@ try {
   assert.equal(data.background.mask, false);
   assert.equal(data.slides[0].start, 0.25);
   assert.equal(data.slides[0].lines.length, 2);
-  for (const [asset, name] of [
-    ["audio", "song.wav"],
-    ["background", "stage.png"],
-  ]) {
-    cli("extract", "saved.nsubs", "copy" + name, "--asset", asset);
-    assert.deepEqual(
-      readFileSync(file("copy" + name)),
-      readFileSync(file(name)),
-    );
-  }
+  assert.ok(readArchive(readFileSync(file("saved.nsubs"))).cache?.length);
+  await p.reload();
+  await p.evaluate(() => {
+    window.waveStages = [];
+    new MutationObserver(() => {
+      const text = document.querySelector("#audio-stage")?.textContent;
+      if (text) window.waveStages.push(text);
+    }).observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+  });
+  await p
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles(file("saved.nsubs"));
+  await p.locator('.qc[data-state="report"]').waitFor();
+  assert.ok(
+    (await p.evaluate(() => window.waveStages)).every(
+      (stage) => !stage.includes("生成波形"),
+    ),
+  );
+  assert.equal(await p.locator(".clip").count(), 1);
+  assert.equal(data.quality.encodedAAC, true);
+  cli("extract", "saved.nsubs", "copy.m4a", "--asset", "audio");
+  assert.deepEqual(
+    readFileSync(file("copy.m4a")),
+    Buffer.from(data.audioBase64, "base64"),
+  );
+  assert.equal(
+    execFileSync(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_name",
+        "-of",
+        "csv=p=0",
+        file("copy.m4a"),
+      ],
+      { encoding: "utf8" },
+    ).trim(),
+    "aac",
+  );
+  cli("extract", "saved.nsubs", "copy.png", "--asset", "background");
+  assert.deepEqual(
+    readFileSync(file("copy.png")),
+    readFileSync(file("stage.png")),
+  );
   cli("edit", "saved.nsubs", "split.json", "--split", "1");
   assert.equal(JSON.parse(cli("check", "split.json")).count, 2);
   cli("init", "empty.nsubs");
@@ -119,14 +164,17 @@ try {
       window.accepted = 0;
       window.__TAURI_INTERNALS__ = {
         transformCallback(fn) {
-          window.emitOpen = fn;
-          return 1;
+          window.handlers ??= [];
+          return window.handlers.push(fn) - 1;
         },
         async invoke(cmd, args, options) {
           if (cmd === "desktop_info")
             return { version: "1.0.0", os: "macos", arch: "aarch64" };
           if (cmd === "plugin:event|listen") {
             window.listener = args.event;
+            if (args.event === "neroli-request-close")
+              window.emitClose = window.handlers[args.handler];
+            else window.emitOpen = window.handlers[args.handler];
             return 42;
           }
           if (cmd === "external_project") {
@@ -135,7 +183,9 @@ try {
             return new Uint8Array(bytes).buffer;
           }
           if (cmd === "accept_project") window.accepted++;
+          if (cmd === "confirm_exit") window.exited = true;
           if (cmd === "save_project") {
+            if (window.cancelSave) return false;
             window.saved = {
               as: options.headers["x-save-as"],
               bytes: Array.from(args),
@@ -178,7 +228,43 @@ try {
     unpackProject(Uint8Array.from(saved.bytes)).editor.draft,
     "第二个工程",
   );
-  console.log("Desktop open and save bridge passed");
+  const dirty = () =>
+    desktop.evaluate(
+      () =>
+        !window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    );
+  assert.equal(await dirty(), false);
+  await desktop.getByTitle("编辑文稿").click();
+  const draft = desktop.locator("textarea.draft");
+  await draft.fill("改动");
+  assert.equal(await dirty(), true);
+  await draft.fill("第二个工程");
+  assert.equal(await dirty(), false);
+  await draft.fill("改动");
+  const close = () =>
+    desktop.evaluate(() => {
+      window.emitClose();
+    });
+  const button = (name) => desktop.getByRole("button", { name, exact: true });
+  await close();
+  await button("取消").click();
+  await desktop.getByText("改动", { exact: true }).waitFor();
+  await desktop.evaluate(() => (window.cancelSave = true));
+  await close();
+  await button("保存").click();
+  assert.equal(await dirty(), true);
+  assert.equal(await desktop.evaluate(() => !!window.exited), false);
+  await desktop.evaluate(() => (window.cancelSave = false));
+  await close();
+  await button("保存").click();
+  await desktop.waitForFunction(() => window.exited);
+  assert.equal(
+    unpackProject(
+      Uint8Array.from(await desktop.evaluate(() => window.saved.bytes)),
+    ).editor.draft,
+    "改动",
+  );
+  console.log("Desktop open, save and close bridge passed");
 } finally {
   await b.close();
   rmSync(cwd, { recursive: true, force: true });

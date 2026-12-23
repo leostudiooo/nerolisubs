@@ -11,7 +11,41 @@ function to64(bytes) {
   return s;
 }
 const max = 256 * 1024 * 1024;
-export function packProject(project, audio) {
+// Version 1 stores two unsigned 8-bit peaks per 1/4000 second.
+const wavePath = "waveform.bin";
+const maxWave = 8000 * 1801;
+function checksum(bytes) {
+  let hash = 2166136261;
+  for (let i = 0; i < bytes.length; i++)
+    hash = Math.imul(hash ^ bytes[i], 16777619);
+  return hash >>> 0;
+}
+function encodeWave(wave) {
+  if (
+    wave?.rate !== 4000 ||
+    !wave.left?.length ||
+    wave.left.length !== wave.right?.length ||
+    wave.left.length * 2 > maxWave
+  )
+    return;
+  const bytes = new Uint8ClampedArray(wave.left.length * 2);
+  for (let i = 0; i < wave.left.length; i++) {
+    bytes[2 * i] = wave.left[i] * 255;
+    bytes[2 * i + 1] = wave.right[i] * 255;
+  }
+  return new Uint8Array(bytes.buffer);
+}
+export function cachedWaveform(cache, seconds) {
+  if (!cache || Math.abs(cache.length - seconds * 8000) > 400) return;
+  const left = new Float32Array(cache.length / 2);
+  const right = new Float32Array(left.length);
+  for (let i = 0; i < left.length; i++) {
+    left[i] = cache[2 * i] / 255;
+    right[i] = cache[2 * i + 1] / 255;
+  }
+  return { left, right, rate: 4000 };
+}
+export function packProject(project, audio, wave) {
   const { audioBase64, ...manifest } = project;
   const assets = { version: 1 };
   const files = {};
@@ -29,6 +63,16 @@ export function packProject(project, audio) {
     files[assets.background] = from64(data.slice(match[0].length));
     manifest.background = style;
   }
+  const peaks = audio && project.quality?.encodedAAC && encodeWave(wave);
+  const size = Object.values(files).reduce((n, f) => n + f.length, 0);
+  if (peaks && size + peaks.length + 16777216 <= max) {
+    assets.waveform = {
+      version: 1,
+      source: checksum(audio),
+      digest: checksum(peaks),
+    };
+    files[wavePath] = peaks;
+  }
   const json = strToU8(
     JSON.stringify({ ...manifest, nerolisubs: 1, assets }, null, 2),
   );
@@ -40,18 +84,19 @@ export function packProject(project, audio) {
   files["project.json"] = [json, { level: 6 }];
   return zipSync(files, { level: 0 });
 }
-export function unpackProject(bytes, checkAudioSize) {
+export function readArchive(bytes, checkAudioSize) {
   const seen = new Set();
   let total = 0;
   const files = unzipSync(bytes, {
     filter({ name, originalSize }) {
       if (
         seen.has(name) ||
-        !/^(project\.json|audio\.[a-z0-9]{1,10}|background\.(png|jpeg|webp))$/.test(
+        !/^(waveform\.bin|project\.json|audio\.[a-z0-9]{1,10}|background\.(png|jpeg|webp))$/.test(
           name,
         )
       )
         throw Error("工程文件名异常");
+      if (name === wavePath && originalSize > maxWave) return false;
       if (name.startsWith("audio.")) checkAudioSize?.(originalSize);
       seen.add(name);
       total += originalSize;
@@ -73,13 +118,30 @@ export function unpackProject(bytes, checkAudioSize) {
       !Object.hasOwn(files, path)
     )
       throw Error("缺少媒体 " + key);
-    const data = to64(files[path]);
-    if (key === "audio") p.audioBase64 = data;
-    else
+    if (key === "background")
       p.background = {
         ...p.background,
-        data: "data:image/" + path.split(".")[1] + ";base64," + data,
+        data:
+          "data:image/" + path.split(".")[1] + ";base64," + to64(files[path]),
       };
   }
-  return p;
+  const audio = assets.audio ? files[assets.audio] : undefined;
+  const info = assets.waveform,
+    peaks = files[wavePath];
+  const cache =
+    audio &&
+    info?.version === 1 &&
+    peaks?.length &&
+    peaks.length % 2 === 0 &&
+    info.source === checksum(audio) &&
+    info.digest === checksum(peaks)
+      ? peaks
+      : undefined;
+  return { project: p, audio, cache };
+}
+
+export function unpackProject(bytes, checkAudioSize) {
+  const { project, audio } = readArchive(bytes, checkAudioSize);
+  if (audio) project.audioBase64 = to64(audio);
+  return project;
 }

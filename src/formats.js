@@ -109,10 +109,11 @@ export function manuscript(text, mode) {
   return draftModel(text, mode).units;
 }
 export function parse(text, ext, mode, limit, total = 0) {
-  text = text
-    .replace(/^\uFEFF/, "")
-    .replace(/\r\n?/g, "\n")
-    .trim();
+  if (typeof text === "string")
+    text = text
+      .replace(/^\uFEFF/, "")
+      .replace(/\r\n?/g, "\n")
+      .trim();
   let meta = {},
     cues = [];
   function add(start, end, value, extra = {}) {
@@ -125,7 +126,8 @@ export function parse(text, ext, mode, limit, total = 0) {
     });
   }
   if (ext === "json") {
-    const { slides, ...rest } = JSON.parse(text);
+    const { slides, ...rest } =
+      typeof text === "string" ? JSON.parse(text) : text;
     if (!Array.isArray(slides)) throw Error("工程缺少 slides 数组");
     for (const [i, slide] of slides.entries()) {
       if (

@@ -36,3 +36,37 @@ test("mono displays identical peaks on both sides", () => {
   assert.equal(wave.left[0], 0.625);
   assert.deepEqual(wave.left, wave.right);
 });
+
+test("project peaks stay on the correct channel across 30 second chunks", async () => {
+  const { projectWaveform } = await import("./src/waveform.js");
+  const starts = [];
+  const ff = {
+    exec(args) {
+      starts.push(args[args.indexOf("-ss") + 1]);
+      return 0;
+    },
+    readFile() {
+      const pcm = new Int16Array(starts.length === 1 ? 30 * 96000 : 96);
+      if (starts.length === 1) pcm[pcm.length - 2] = -32768;
+      else pcm[1] = 16384;
+      return new Uint8Array(pcm.buffer);
+    },
+    deleteFile() {},
+  };
+  const { wave, duration } = await projectWaveform(
+    ff,
+    30.001,
+    new AbortController().signal,
+    () => {},
+  );
+  assert.deepEqual(starts, ["0", "30"]);
+  assert.equal(duration, 30001);
+  assert.equal(wave.left[119999], 1);
+  assert.equal(wave.right[120000], 0.5);
+  assert.equal(wave.left[120000], 0);
+  ff.exec = () => 1;
+  await assert.rejects(
+    projectWaveform(ff, 1, new AbortController().signal, () => {}),
+    /解码失败/,
+  );
+});
