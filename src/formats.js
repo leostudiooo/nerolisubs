@@ -66,17 +66,47 @@ export const body = (c) =>
         .flatMap((l) => [l.en, l.zh])
         .filter(Boolean)
         .join("\n");
+// Blank lines only delimit bilingual pairs. Grouping is explicit.
+export function draftModel(text, mode) {
+  const source = String(text || "").replace(/\r\n?/g, "\n");
+  const blocks = [];
+  let block = [],
+    offset = 0;
+  for (const raw of source.split("\n")) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      if (block.length) blocks.push(block);
+      block = [];
+    } else {
+      const start = offset + raw.indexOf(trimmed);
+      block.push({
+        text: trimmed,
+        start,
+        end: start + trimmed.length,
+        unit: 0,
+      });
+    }
+    offset += raw.length + 1;
+  }
+  if (block.length) blocks.push(block);
+  const units = [],
+    lines = [];
+  for (const blockLines of blocks) {
+    const step = mode.includes("-") ? 2 : 1;
+    for (let i = 0; i < blockLines.length; i += step) {
+      const unit = units.length;
+      const paired = blockLines.slice(i, i + step);
+      paired.forEach((line) => {
+        line.unit = unit;
+        lines.push(line);
+      });
+      units.push(paired.map((line) => line.text).join("\n"));
+    }
+  }
+  return { units, lines };
+}
 export function manuscript(text, mode) {
-  const rows = text
-    .trim()
-    .split(/\n+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (mode.includes("-"))
-    return rows
-      .filter((_, i) => i % 2 === 0)
-      .map((s, i) => [s, rows[i * 2 + 1]].filter(Boolean).join("\n"));
-  return rows;
+  return draftModel(text, mode).units;
 }
 export function parse(text, ext, mode, limit, total = 0) {
   text = text
@@ -96,6 +126,29 @@ export function parse(text, ext, mode, limit, total = 0) {
   }
   if (ext === "json") {
     const { slides, ...rest } = JSON.parse(text);
+    if (!Array.isArray(slides)) throw Error("工程缺少 slides 数组");
+    for (const [i, slide] of slides.entries()) {
+      if (
+        !Number.isFinite(slide?.start) ||
+        slide.start < 0 ||
+        (slide.end != null && !Number.isFinite(slide.end))
+      )
+        throw Error("第 " + (i + 1) + " 页时间无效");
+      if (
+        slide.type === "lyric" &&
+        (!Array.isArray(slide.lines) ||
+          slide.lines.some(
+            (line) =>
+              !line ||
+              typeof line !== "object" ||
+              !["zh", "en"].some((k) => typeof line[k] === "string") ||
+              ["zh", "en"].some(
+                (k) => line[k] != null && typeof line[k] !== "string",
+              ),
+          ))
+      )
+        throw Error("第 " + (i + 1) + " 页歌词格式无效");
+    }
     meta = rest;
     slides.sort((a, b) => a.start - b.start);
     slides.forEach(({ start, end, type, ...s }, i) => {
@@ -166,6 +219,13 @@ export function parse(text, ext, mode, limit, total = 0) {
       const match = block.match(
         /^([\d:.,]+)\s*-->\s*([\d:.,]+)[^\n]*\n([\s\S]+)/m,
       );
+      if (
+        ext === "vtt" &&
+        /^(NOTE(?:[ \t]|$)|STYLE$|REGION$)/m.test(block.split("\n")[0])
+      )
+        continue;
+      if (!match && !(ext === "vtt" && /^WEBVTT(?:\s|$)/.test(block)))
+        throw Error("字幕段格式无效：" + block.slice(0, 40));
       if (match)
         add(ms(match[1]), ms(match[2]), match[3].replace(/<[^>]+>/g, ""));
     }

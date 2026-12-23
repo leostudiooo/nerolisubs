@@ -1,5 +1,5 @@
 import { operations } from "./commands.js";
-import { manuscript } from "../formats.js";
+import { draftModel } from "../formats.js";
 import { draftGroups } from "./draft.js";
 
 const index = { type: "integer", minimum: 0 };
@@ -56,7 +56,8 @@ export const agentTools = [
 ];
 
 function groups({ draft = "", mode, joins = [] }) {
-  return draftGroups(manuscript(draft, mode), joins);
+  const { units } = draftModel(draft, mode);
+  return draftGroups(units, joins);
 }
 function diff(before, after) {
   let count = 0;

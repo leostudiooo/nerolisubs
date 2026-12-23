@@ -1,3 +1,4 @@
+import { packProject, unpackProject } from "./src/archive.js";
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
@@ -77,9 +78,9 @@ try {
   await p.locator(".filename").filter({ hasText: "song.wav" }).waitFor();
   await p.getByRole("button", { name: "导出", exact: true }).click();
   const download = p.waitForEvent("download");
-  await p.getByText("工程 JSON", { exact: true }).click();
-  await (await download).saveAs(file("saved.json"));
-  const data = JSON.parse(readFileSync(file("saved.json")));
+  await p.getByText("NeroliSubs 工程", { exact: true }).click();
+  await (await download).saveAs(file("saved.nsubs"));
+  const data = unpackProject(readFileSync(file("saved.nsubs")));
   assert.equal(data.editor.draft, "未完成文稿");
   assert.equal(data.layout, "led");
   assert.equal(data.background.mask, false);
@@ -89,15 +90,95 @@ try {
     ["audio", "song.wav"],
     ["background", "stage.png"],
   ]) {
-    cli("extract", "saved.json", "copy" + name, "--asset", asset);
+    cli("extract", "saved.nsubs", "copy" + name, "--asset", asset);
     assert.deepEqual(
       readFileSync(file("copy" + name)),
       readFileSync(file(name)),
     );
   }
-  cli("edit", "saved.json", "split.json", "--split", "1");
+  cli("edit", "saved.nsubs", "split.json", "--split", "1");
   assert.equal(JSON.parse(cli("check", "split.json")).count, 2);
+  cli("init", "empty.nsubs");
+  writeFileSync(
+    file("ops.json"),
+    JSON.stringify([{ op: "draft", text: "只有文稿" }]),
+  );
+  cli("edit", "empty.nsubs", "draft.nsubs", "--ops", "ops.json");
+  assert.equal(
+    JSON.parse(cli("inspect", "draft.nsubs")).editor.draft,
+    "只有文稿",
+  );
   console.log("Project roundtrip passed");
+
+  // Exercise the desktop bridge for both cold starts and subsequent open events.
+  const desktop = await b.newPage();
+  desktop.setDefaultTimeout(6000);
+  await desktop.addInitScript(
+    (first) => {
+      window.queued = first;
+      window.accepted = 0;
+      window.__TAURI_INTERNALS__ = {
+        transformCallback(fn) {
+          window.emitOpen = fn;
+          return 1;
+        },
+        async invoke(cmd, args, options) {
+          if (cmd === "desktop_info")
+            return { version: "1.0.0", os: "macos", arch: "aarch64" };
+          if (cmd === "plugin:event|listen") {
+            window.listener = args.event;
+            return 42;
+          }
+          if (cmd === "external_project") {
+            const bytes = window.queued;
+            window.queued = [];
+            return new Uint8Array(bytes).buffer;
+          }
+          if (cmd === "accept_project") window.accepted++;
+          if (cmd === "save_project") {
+            window.saved = {
+              as: options.headers["x-save-as"],
+              bytes: Array.from(args),
+            };
+            return true;
+          }
+        },
+      };
+    },
+    Array.from(readFileSync(file("draft.nsubs"))),
+  );
+  await desktop.route("https://api.github.com/**", (r) =>
+    r.fulfill({ status: 404 }),
+  );
+  await desktop.goto(p.url());
+  await desktop.getByText("只有文稿", { exact: true }).waitFor();
+  assert.equal(
+    await desktop.evaluate(() => window.listener),
+    "neroli-open-project",
+  );
+  await desktop.getByTitle("帮助").click();
+  await desktop.getByText("新手教程", { exact: true }).waitFor();
+  await desktop.evaluate(
+    (next) => {
+      window.queued = next;
+      window.emitOpen();
+    },
+    Array.from(packProject({ slides: [], editor: { draft: "第二个工程" } })),
+  );
+  assert.equal(await desktop.evaluate(() => window.accepted), 1);
+  await desktop.locator(".sheet .times button").click();
+  await desktop.locator(".sheet").waitFor({ state: "hidden" });
+  await desktop.getByText("第二个工程", { exact: true }).waitFor();
+  await desktop.waitForFunction(() => window.accepted === 2);
+  await desktop.keyboard.press("Control+s");
+  await desktop.waitForFunction(() => window.saved);
+  const saved = await desktop.evaluate(() => window.saved);
+  assert.equal(saved.as, "0");
+  assert.equal(
+    unpackProject(Uint8Array.from(saved.bytes)).editor.draft,
+    "第二个工程",
+  );
+  console.log("Desktop open and save bridge passed");
 } finally {
   await b.close();
   rmSync(cwd, { recursive: true, force: true });

@@ -175,6 +175,7 @@ export function projectCommand(cmd, file, out, v) {
   }
   if (ops.length) {
     const result = execute({ cues, editor: p.editor }, ops, {
+      allowEmpty: true,
       duration: Math.round(number(v.duration ?? 0) * 1000),
     });
     cues = result.cues;
@@ -183,7 +184,7 @@ export function projectCommand(cmd, file, out, v) {
     checkTimeline(
       cues,
       Math.round(number(v.duration ?? 0) * 1000),
-      cmd === "init" || job || !!p.editor?.draft,
+      cmd === "init" || cmd === "edit" || job || !!p.editor?.draft,
     );
   p.slides = JSON.parse(serialize(cues, "json", {}, 0)).slides;
   if (job) {

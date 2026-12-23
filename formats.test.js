@@ -37,9 +37,7 @@ test("independent ends and overlap composition", () => {
   }
 });
 test("legacy manifests retain titles, pairs and blank gaps", () => {
-  for (const f of [
-    "manifest.example",
-  ]) {
+  for (const f of ["manifest.example"]) {
     const text = readFileSync("./examples/" + f + ".json", "utf8");
     const { cues, meta } = parse(text, "json", "auto", 5000, 600000);
     const data = JSON.parse(serialize(cues, "json", meta, 600000));
@@ -49,4 +47,38 @@ test("legacy manifests retain titles, pairs and blank gaps", () => {
         .map((c) => [c.start, c.end, body(c)]);
     assert.deepEqual(project(data.slides), project(JSON.parse(text).slides));
   }
+});
+test("reject malformed slides and partially readable subtitle files", () => {
+  for (const slides of [
+    null,
+    [{ start: null, type: "title" }],
+    [{ type: "lyric", start: 0, lines: [null] }],
+  ]) {
+    assert.throws(() => parse(JSON.stringify({ slides }), "json", "auto"));
+  }
+  const good = "00:01.000 --> 00:02.000\nHello";
+  assert.throws(() => parse(good + "\n\n2\nbroken", "srt", "auto"));
+  assert.equal(
+    parse("WEBVTT\n\nNOTE test\n\n" + good, "vtt", "auto").cues.length,
+    1,
+  );
+});
+
+import { editDraft } from "./src/domain/draft.js";
+test("draft lines stay separate and explicit joins survive timing other lines", () => {
+  const initial = { draft: "甲\n乙\n\n丙", mode: "auto", joins: [] };
+  const time = { op: "timeDraft", start: 0, end: 500 };
+  assert.equal(body(editDraft(initial, time).cue), "甲");
+  const joined = editDraft(initial, {
+    op: "joinDraft",
+    first: 1,
+    last: 2,
+  }).editor;
+  const { editor } = editDraft(joined, time);
+  assert.deepEqual(editor.joins, [1]);
+  assert.equal(body(editDraft(editor, time).cue), "乙\n丙");
+  assert.equal(
+    body(editDraft({ draft: "A\n甲\nB\n乙", mode: "en-zh" }, time).cue),
+    "A\n甲",
+  );
 });
