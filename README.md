@@ -62,3 +62,15 @@ Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `
 横屏标题和字幕从画面顶部 8% 开始，超出上半屏时预览提示，保留字号和完整排版。顶栏「背景」支持 JPEG、PNG 和 WebP，可调整位置和亮度。关闭「背景蒙版」可同时移除顶部渐暗和渐进模糊。项目 JSON 内嵌图片和设置，桌面命令行 render 读取同一份项目。
 
 导入音频时自动质检。绿色通过后自动关闭，黄色可修复，红色须确认后继续。修复生成独立 WAV，直接用于打轴和导出，不复检。点击质检状态可保存副本，供项目重载和命令行使用。MP4 使用 48 kHz 双声道 AAC-LC，目标码率 256 kbps。
+
+## 命令行快速开始
+
+运行 `nerolisubs help --json` 可一次读取命令、参数、版式、时间规则、JSON Schema 和双语示例。用 `nerolisubs help render` 查看单个命令。准备至少 11.5 秒的 song.wav 后运行以下命令。
+
+    nerolisubs schema > nerolisubs.schema.json
+    nerolisubs example > song.json
+    nerolisubs check song.json --duration 12
+    nerolisubs convert song.json song.srt
+    nerolisubs render song.json song.mp4 --audio song.wav
+
+编辑器可在项目根对象添加 `"$schema": "./nerolisubs.schema.json"`。Schema 描述新项目结构，旧项目仍可导入。check 单独检查时间和标题重叠，追加 --json 可让错误以 JSON 写入 stderr。原文用 en，译文用 zh，时间单位为秒。生成视频需桌面版。

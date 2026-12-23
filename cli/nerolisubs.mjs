@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { extname, basename, resolve, dirname } from "node:path";
 import { parse, serialize, body } from "../src/formats.js";
 import layouts from "../src/layouts.json" with { type: "json" };
+import { help, schema, example, print } from "./help.mjs";
 function main() {
   const options = Object.fromEntries(
     [
@@ -21,16 +22,20 @@ function main() {
     values: v,
     positionals: [command, file, out, ...rest],
   } = parseArgs({
-    options: { ...options, help: { type: "boolean" } },
+    options: {
+      ...options,
+      help: { type: "boolean" },
+      json: { type: "boolean" },
+    },
     allowPositionals: true,
   });
-  if (v.help || !command)
-    return console.log(`nerolisubs check INPUT [--duration SECONDS]
-nerolisubs render INPUT OUTPUT.mp4 [--audio song.wav] [--layout portrait|landscape|led] (desktop binary)
-nerolisubs convert INPUT OUTPUT [--layout portrait|landscape|led] [--source auto|sc|tc|hc|jp|kr] [--target sc|tc|hc]
-  [--mode auto|en|zh|en-zh|zh-en] [--limit 5] [--duration SECONDS]
-  [--audio song.wav] [--output video.mp4]
-Input: json srt vtt lrc ass ssa   Output: json srt vtt lrc`);
+  if (v.help || !command || command === "help")
+    return help(command === "help" ? file : command, v.json);
+  if (command === "schema" || command === "example") {
+    if (file)
+      throw Error("请用 > 重定向输出，例如 nerolisubs example > song.json");
+    return print(command === "schema" ? schema : example);
+  }
   const ext = (f) =>
     extname(f || "")
       .slice(1)
@@ -133,6 +138,10 @@ Input: json srt vtt lrc ass ssa   Output: json srt vtt lrc`);
 try {
   main();
 } catch (error) {
-  console.error(error.message);
+  console.error(
+    process.argv.includes("--json")
+      ? JSON.stringify({ error: error.message, help: "nerolisubs help --json" })
+      : error.message,
+  );
   process.exitCode = 1;
 }
