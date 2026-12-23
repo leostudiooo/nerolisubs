@@ -1,5 +1,7 @@
 mod agent;
 mod project;
+#[cfg(target_os = "macos")]
+mod quit;
 mod render;
 use std::{
     env,
@@ -143,7 +145,13 @@ fn main() -> ExitCode {
     launch(None, None)
 }
 
+#[tauri::command]
+fn confirm_exit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 fn launch(job: Option<render::Job>, external: Option<PathBuf>) -> ExitCode {
+    let interactive = job.is_none();
     let mut context = tauri_context();
     let mut builder = tauri::Builder::default()
         .manage(project::Document::with_external(external))
@@ -164,6 +172,7 @@ fn launch(job: Option<render::Job>, external: Option<PathBuf>) -> ExitCode {
     }
     builder
         .invoke_handler(tauri::generate_handler![
+            confirm_exit,
             project::open_project,
             project::external_project,
             project::accept_project,
@@ -183,7 +192,28 @@ fn launch(job: Option<render::Job>, external: Option<PathBuf>) -> ExitCode {
         ])
         .build(context)
         .expect("failed to build gala timing")
-        .run(|app_handle, event| {
+        .run(move |app_handle, event| {
+            // Programmatic exits carry a code. Only intercept user requests.
+            if interactive {
+                match &event {
+                    #[cfg(target_os = "macos")]
+                    tauri::RunEvent::Ready => quit::install(app_handle),
+                    tauri::RunEvent::WindowEvent {
+                        event: tauri::WindowEvent::CloseRequested { api, .. },
+                        ..
+                    } => {
+                        api.prevent_close();
+                        let _ = app_handle.emit("neroli-request-close", ());
+                    }
+                    tauri::RunEvent::ExitRequested {
+                        api, code: None, ..
+                    } => {
+                        api.prevent_exit();
+                        let _ = app_handle.emit("neroli-request-close", ());
+                    }
+                    _ => {}
+                }
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = event {
                 let doc = app_handle.state::<project::Document>();
