@@ -110,7 +110,7 @@ function openIntro() {
     total.value = 0;
     peaks.value = null;
 
-    zoom.value = Math.min(75, innerWidth / 13);
+    zoom.value = Math.min(75, innerWidth / 14.5);
     now.value = 0;
     name.value = "";
     tab.value = "稿";
@@ -154,15 +154,7 @@ const song = [
     lines: [{ en: "I’ll walk the river road", zh: "我沿河走回家" }],
   },
 ];
-function getPeaks(data) {
-  const wave = new Float32Array(Math.ceil(data.length / 100));
-  for (let i = 0; i < data.length; i++)
-    wave[Math.floor(i / 100)] = Math.max(
-      wave[Math.floor(i / 100)],
-      Math.abs(data[i]),
-    );
-  return wave;
-}
+import { waveform } from "./waveform";
 let music;
 function musicPeaks() {
   const data = new Float32Array(14 * 24000);
@@ -185,38 +177,58 @@ function musicPeaks() {
         (Math.sin(x) + 0.45 * Math.sin(2.003 * x) + 0.24 * Math.cos(0.501 * x));
     }
   });
-  return getPeaks(data);
+  return waveform([data], 24000);
 }
 let lastPhase;
-function introTime(t) {
+function introTime({ id, time, dialog, layout = "portrait" }) {
   if (!introActive.value) return;
-  total.value = t >= 1800 ? 14000 : 0;
+  now.value = time;
+  if (lastPhase === id) return;
+  lastPhase = id;
+  modal.value = dialog || "";
+  meta.value.layout = layout;
+  total.value = ["welcome", "import"].includes(id) ? 0 : 14000;
   name.value = total.value ? "末班车.wav" : "";
   peaks.value = total.value ? (music ??= musicPeaks()) : null;
-  now.value = Math.max(0, Math.min(13999, Math.round(t - 1800)));
-  const phase = [1800, 3900, 5900, 9100, 11300, 12600, 14900].filter(
-    (x) => t >= x,
-  ).length;
-  if (lastPhase === phase) return;
-  lastPhase = phase;
-  const done = song.filter((c) => c.end <= now.value).length;
-  const left = Math.max(1, done);
-  draft.value = t >= 3900 ? song.slice(left).map(body).join("\n") : "";
-  joins.value = t >= 3900 && left === 1 ? [1] : [];
-  editing.value = t < 5900;
-  cues.value = total.value ? song.slice(0, left) : [];
-  const c = song[left];
+  const writing = ["paste", "select", "group"].includes(id);
+  const timing = ["j", "k", "gap", "drag"].includes(id);
+  const left = Math.max(1, song.filter((c) => c.end <= time).length);
+  draft.value = writing || timing ? song.slice(left).map(body).join("\n") : "";
+  joins.value = ["group", "j"].includes(id) ? [1] : [];
+  editing.value = id === "paste";
+  tab.value = ["edit", "add"].includes(id) ? "轴" : "稿";
+  view.value = ["select", "group"].includes(id)
+    ? "稿"
+    : id === "edit"
+      ? "轴"
+      : "time";
+  chosen.value =
+    id === "select" ? [0, 1] : id === "group" ? [0] : id === "edit" ? [3] : [];
+  cues.value =
+    !total.value || id === "prompt"
+      ? []
+      : song.slice(
+          0,
+          writing || timing
+            ? left
+            : id === "title" || id === "settings"
+              ? 1
+              : song.length,
+        );
+  selected.value =
+    id === "title" ? cues.value[0] : id === "edit" ? cues.value[3] : null;
   pending.value =
-    c && now.value >= c.start
+    timing && id !== "gap"
       ? {
-          start: c.start,
-          key: left === 1 ? "KeyJ" : left === 2 ? "KeyK" : "drag",
-          text: body(c),
+          start: song[left].start,
+          key: id === "drag" ? "drag" : "Key" + id.toUpperCase(),
+          text: body(song[left]),
         }
       : null;
 }
 function closeIntro() {
   lastPhase = undefined;
+  modal.value = "";
   introActive.value = false;
   pending.value = null;
   if (!introBackup) return;
@@ -688,9 +700,14 @@ async function toggle() {
 }
 async function loadAudio(file) {
   audio.pause();
-  const ctx = new OfflineAudioContext(1, 1, 24000);
+  const ctx = new OfflineAudioContext(1, 1, 48000);
   const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
-  const wave = getPeaks(decoded.getChannelData(0));
+  const wave = waveform(
+    Array.from({ length: decoded.numberOfChannels }, (_, i) =>
+      decoded.getChannelData(i),
+    ),
+    decoded.sampleRate,
+  );
   const url = URL.createObjectURL(file),
     old = audio.src;
   mediaFile = file;
@@ -958,6 +975,28 @@ onUnmounted(() => {
       <img src="../mark.svg" width="32" /><strong>NeroliSubs</strong>
       <span class="filename">{{ name || "未命名项目" }}</span>
       <div class="space" />
+      <div class="layout-bar">
+        <select
+          v-model="orientation"
+          aria-label="画面版式"
+          :disabled="rendering !== null"
+          @change="$event.target.blur()"
+        >
+          <option value="portrait">竖屏 · 焦廷标馆</option>
+          <option value="landscape">横屏 · 演奏厅</option>
+        </select>
+        <v-switch
+          v-if="orientation === 'landscape'"
+          v-model="ledStretch"
+          :disabled="rendering !== null"
+          label="LED 拉伸"
+          title="3200 × 1520 排版，拉伸至 1920 × 1080"
+          hide-details
+          density="compact"
+        />
+        <span>{{ layout.width }} × {{ layout.height }}</span>
+      </div>
+
       <v-btn
         icon
         title="撤销"
@@ -978,13 +1017,16 @@ onUnmounted(() => {
       <v-btn icon title="语言与设置" @click="modal = '项目设置'"
         ><Settings2
       /></v-btn>
-      <v-btn variant="tonal" @click="input.click()"><Import />导入</v-btn>
+      <v-btn variant="tonal" aria-label="导入" @click="input.click()"
+        ><Import /><span>导入</span></v-btn
+      >
       <v-btn
         variant="flat"
         color="primary"
+        aria-label="导出"
         :disabled="!cues.length"
         @click="modal = '导出'"
-        ><Download />导出</v-btn
+        ><Download /><span>导出</span></v-btn
       >
     </header>
     <main :inert="introActive" :style="{ '--sidebar-width': leftWidth + 'px' }">
@@ -1085,27 +1127,6 @@ onUnmounted(() => {
         @pointerdown="startResize('columns', $event)"
       />
       <article>
-        <div class="layout-bar">
-          <select
-            v-model="orientation"
-            aria-label="画面版式"
-            :disabled="rendering !== null"
-            @change="$event.target.blur()"
-          >
-            <option value="portrait">竖屏 · 焦廷标馆</option>
-            <option value="landscape">横屏 · 演奏厅</option>
-          </select>
-          <v-switch
-            v-if="orientation === 'landscape'"
-            v-model="ledStretch"
-            :disabled="rendering !== null"
-            label="LED 拉伸"
-            title="3200 × 1520 排版，拉伸至 1920 × 1080"
-            hide-details
-            density="compact"
-          />
-          <span>{{ layout.width }} × {{ layout.height }}</span>
-        </div>
         <div class="stage">
           <button
             class="empty"
@@ -1262,7 +1283,7 @@ onUnmounted(() => {
       <Minus /><input
         type="range"
         min="16"
-        max="320"
+        max="1600"
         v-model.number="zoom"
         title="时间轴缩放"
         @change="$event.target.blur()"
@@ -1296,12 +1317,7 @@ onUnmounted(() => {
       @select="selected = $event"
       @drop-line="add"
     />
-    <Intro
-      :zoom="zoom"
-      v-if="introActive"
-      @time="introTime"
-      @close="closeIntro"
-    />
+    <Intro v-if="introActive" @time="introTime" @close="closeIntro" />
     <div class="hints">
       <kbd>Space</kbd> 播放 / 暂停 <kbd>J</kbd><kbd>K</kbd> 按住打轴，松开结束
       <span>拖动波形划定区间</span>
@@ -1310,10 +1326,13 @@ onUnmounted(() => {
     </div>
     <v-dialog
       :model-value="!!modal"
+      :retain-focus="!introActive"
+      :persistent="introActive"
+      :class="{ 'tour-dialog': introActive }"
       @update:model-value="modal = ''"
       :max-width="460"
     >
-      <v-card rounded="xl" class="sheet">
+      <v-card rounded="xl" class="sheet" :inert="introActive">
         <div class="times">
           <h3>{{ modal }}</h3>
           <div class="space" />

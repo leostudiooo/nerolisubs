@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
+import { drawWaveform } from "./waveform";
 import { body, stamp } from "./formats";
 const p = defineProps([
   "cues",
@@ -24,10 +25,13 @@ const style = (c) => ({
   left: px(c.start) + "px",
   width: Math.max(3, px(c.end - c.start)) + "px",
 });
-const ticks = computed(() => {
-  const step = [500, 1000, 2000, 5000, 10000, 30000, 60000].find(
+const tickStep = computed(() =>
+  [50, 100, 200, 500, 1000, 2000, 5000, 10000, 30000, 60000].find(
     (t) => px(t) >= 72,
-  );
+  ),
+);
+const ticks = computed(() => {
+  const step = tickStep.value;
   const result = [];
   for (
     let t = Math.floor(offset.value / px(step)) * step;
@@ -46,19 +50,8 @@ function draw() {
   el.width = w * d;
   el.height = h * d;
   const ctx = el.getContext("2d");
-  ctx.scale(d, d);
   ctx.fillStyle = "#66cfbc";
-  const data = p.peaks;
-  if (!data) return;
-  const stride = data.length / px(p.duration);
-  for (let x = 0; x < w; x += 2) {
-    const i = (offset.value + x) * stride;
-    let peak = 0;
-    for (let j = Math.floor(i); j < i + 2 * stride && j < data.length; j++)
-      peak = Math.max(peak, data[j]);
-    const height = Math.max(1, Math.sqrt(peak) * h * 0.94);
-    ctx.fillRect(x, (h - height) / 2, 1.45, height);
-  }
+  if (p.peaks) drawWaveform(ctx, p.peaks, offset.value, p.zoom, d);
 }
 let observer;
 onMounted(() => {
@@ -179,7 +172,7 @@ function wheel(e) {
         class="ruler"
         @pointerdown.stop="down($event, null, 'seek')"
         :style="{
-          backgroundSize: px(ticks[1] - ticks[0] || 1000) / 5 + 'px 5px',
+          backgroundSize: px(tickStep) / 5 + 'px 5px',
         }"
       ></div>
       <div
@@ -188,7 +181,7 @@ function wheel(e) {
         :key="t"
         :style="{ left: px(t) + 'px' }"
       >
-        {{ stamp(t).slice(t >= 3600000 ? 0 : 3, t % 1000 ? 10 : 8) }}
+        {{ stamp(t).slice(t >= 3600000 ? 0 : 3, t % 1000 ? 12 : 8) }}
       </div>
       <canvas ref="canvas"></canvas>
       <div class="lane">

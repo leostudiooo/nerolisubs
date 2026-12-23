@@ -537,9 +537,9 @@ footer select {
   color: inherit;
   cursor: pointer;
   appearance: auto;
-  max-width: 48%;
+  width: 10.5em;
 }
-.layout-bar span {
+.layout-bar > span {
   margin-left: auto;
   color: var(--dim);
   white-space: nowrap;
@@ -556,8 +556,8 @@ footer select {
   object-fit: contain;
   display: block;
 }
-@media (max-width: 480px) {
-  .layout-bar span {
+@media (max-width: 1040px) {
+  .layout-bar > span {
     display: none;
   }
 }
@@ -570,4 +570,52 @@ footer select {
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+@media (max-width: 660px) {
+  header strong,
+  header .v-btn__content > span {
+    display: none;
+  }
+  header .v-btn {
+    padding: 0;
+    min-width: 36px;
+  }
+  header .layout-bar {
+    gap: 6px;
+    padding: 0;
+  }
+}
+@media (max-width: 460px) {
+  header .layout-bar select {
+    width: 3.6em;
+  }
+  header .layout-bar .v-switch {
+    transform: scale(0.9);
+    transform-origin: center;
+  }
+  header .layout-bar .v-label {
+    font-size: 12px;
+  }
+  header img {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  header {
+    padding: 0 4px;
+    gap: 0;
+  }
+}
+
+@media (min-width: 940px) {
+  .tour-dialog .v-overlay__content {
+    margin-left: min(35vw, 440px) !important;
+  }
+}
+@media (max-width: 939px) {
+  .tour-dialog .v-overlay__content {
+    align-self: flex-start;
+    max-height: calc(100dvh - 310px) !important;
+  }
 }

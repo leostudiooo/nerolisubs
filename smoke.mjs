@@ -26,14 +26,13 @@ try {
   await page.goto(process.env.NEROLI_URL ?? "http://127.0.0.1:5178", {
     waitUntil: "networkidle",
   });
-  const tour = page.locator(".tour-steps button");
-  await tour.nth(3).click();
+  await page.getByRole("button", { name: "开唱时按住 J" }).click();
   const slide = page.frameLocator(".preview iframe");
   await slide.locator(".lyric-couple").nth(1).waitFor();
   assert.equal(await slide.locator(".lyric-en").count(), 2);
   assert.equal(await slide.locator(".lyric-zh").count(), 2);
   assert.equal(await page.locator(".clip.ghost").count(), 1);
-  await tour.nth(5).click();
+  await page.getByRole("button", { name: "松开 K，留出间奏" }).click();
   await slide.locator(".lyric-couple").first().waitFor({ state: "detached" });
   const file = page.locator("input[type=file]");
   await file.setInputFiles(dir + "/sample.wav");
