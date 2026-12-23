@@ -4,9 +4,9 @@
 
 在仓库根目录运行 `pnpm install` 和 `pnpm dev`，打开 http://localhost:5178 。桌面开发用 `pnpm tauri dev`，macOS 打包用 `pnpm tauri build --bundles app`，需要 Rust 和 Xcode 命令行工具。
 
-1. 拖入浏览器可解码的音频。已有时间轴时，直接拖入 UTF-8 SRT、WebVTT、LRC、ASS、SSA 或生成器 JSON。再次导入时间轴会替换当前字幕，可以撤销。ASS 和 SSA 仅提取普通对白与时间。
-2. 无时间轴时粘贴文稿或拖入 TXT。默认每行一句，设置中选择外文＋中文或中文＋外文后每两行一组。按 Esc 离开输入框。译文和单语字幕的字形默认使用简体中文（SC）。字形控制生成器的字体区域，不会转换繁简。
-3. 按住 J 或 K 开始，松开结束。交替按下两键连续切句。空格暂停。也可以拖动波形划出区间，或把指定文稿行拖到时间轴。点击字幕块改字，拖两端改时间。Ctrl / Cmd + Z 撤销，配合 Shift 重做。
+1. 拖入 MP3、WAV、M4A、AAC、FLAC、OGG、Opus、AIFF、WMA 或 WebM。FFmpeg 读取第一条音轨，质检后统一生成 AAC-LC 工作副本（M4A，48 kHz 双声道，目标 256 kbps）。可修复项在同一次编码中处理，不能跳过。点击「更换音源」立即移除工程内的音频和报告，保留文稿和字幕，再拖入新音频。工程保存工作副本，MP4 导出复用该音轨。打开已保存的工程不会重新转码。已有时间轴时，直接拖入 UTF-8 SRT、WebVTT、LRC、ASS、SSA 或生成器 JSON。再次导入时间轴会替换当前字幕，可以撤销。ASS 和 SSA 仅提取普通对白与时间。
+2. 无时间轴时粘贴文稿或拖入 TXT。默认每个非空行独立打轴。双语模式每两行配对。打轴后在字幕列表按 Shift 连选，再点「分组」。按 Esc 离开输入框。译文和单语字幕的字形默认使用简体中文（SC）。字形控制生成器的字体区域，不会转换繁简。
+3. 按住 J 或 K 开始，松开结束。交替按下两键连续切句。空格暂停。也可以拖动波形划出区间，或把指定文稿行拖到时间轴。点击字幕块从时间轴就地弹出编辑窗，不会挤压预览区；拖两端改时间，拖动整块会吸附或停在相邻字幕边界。Ctrl / Cmd + 滚轮或触控板双指捏合缩放时间线，Ctrl / Cmd + `+` / `-` 缩放，Ctrl / Cmd + 0 复位。Ctrl / Cmd + Z 撤销，配合 Shift 重做。
 4. 保存为 .nsubs 单文件工程，或导出 SRT、VTT、LRC 或 JSON。LRC 只保存起点，导入取下一时间戳、起点加上限和音频结尾中的最早值。上限默认 5 秒，手动改过时间的条目不再跟随上限。
 5. 使用旧生成器时，JSON 和音频默认放在同一目录。检查设置里的 audio 和 output 相对路径，再在 generator 目录用 pnpm install 安装依赖，准备 Chrome 和 FFmpeg，再从仓库根目录运行 `node generator/build.js 路径/曲名.json`。导出只包含已经打轴的条目。关闭前请先保存导出文件。
 
@@ -39,7 +39,7 @@ render 使用应用内的隐藏系统 WebView、字体缓存和 MP4 导出器，
 
 [MITNC-1.0](LICENSE) · [the-shop/mitnc](https://github.com/the-shop/mitnc)
 
-Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `dist`。
+Cloudflare Workers 静态资源目录为 `dist`，构建命令为 `bun run build`，自定义域名为 https://nerolisubs.dramark.dev 。
 
 ## 侧屏预览与导出
 
@@ -49,8 +49,15 @@ Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `
 
 设置中的「更好的界面字体」可开启 Noto Sans SC，默认使用系统界面字体。该选项保存在本机，不影响字幕和导出。
 
+## 网页版连接 WebMCP
+
+浏览器提供 WebMCP 时，可在「帮助 → 连接 WebMCP」手动开启。浏览器 Agent 可读取和修改当前标签页内未保存的工程，请仅在信任该 Agent 时开启。关闭连接、刷新或退出页面会注销工具。网页不监听本地端口。
+
+网页和桌面共享 project、cues、draft、quality、frame、plan、apply 七个工具。先读取 project，再带上 id 和 revision 预演并提交编辑。版本冲突时重新读取。需要 stdio 连接时请使用桌面版。
 
 ## 桌面更新与发布
+
+网页版顶栏提供「下载桌面版」，窄窗口下入口在「帮助」。点击时查询 GitHub 最新正式版，只列出实际存在的安装包。
 
 桌面编辑器启动时检查 GitHub Releases 的最新正式版。顶部「帮助」可手动检查，发现新版本后可打开对应系统、架构的下载链接。PWA 和命令行不检查更新。
 
@@ -58,10 +65,9 @@ Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `
 
 推送版本标签触发六个独立构建，Windows 使用 NSIS，macOS 使用 DMG，Linux 使用 DEB，每个平台各有 x86_64 和 aarch64 版本。全部成功后发布 GitHub Release。带预发布后缀的版本标记为预发布。当前工作流未配置代码签名或公证。
 
-
 横屏标题和字幕从画面顶部 8% 开始，超出上半屏时预览提示，保留字号和完整排版。顶栏「背景」支持 JPEG、PNG 和 WebP，可调整位置和亮度。关闭「背景蒙版」可同时移除顶部渐暗和渐进模糊。项目 JSON 内嵌图片和设置，桌面命令行 render 读取同一份项目。
 
-导入音频时自动质检。绿色通过后自动关闭，黄色可修复，红色须确认后继续。修复生成独立 M4A，直接用于打轴和导出，不复检。工程会内嵌当前使用的修复副本。MP4 使用 48 kHz 双声道 AAC-LC，目标码率 256 kbps。
+编辑器导入音频（含工程内嵌音频）时，单文件上限为 128 MiB，时长上限为 30 分钟，按声道数和采样率估算的单份浮点 PCM 上限为 672 MiB。任一超限时请先分段或转换格式。导入音频时自动质检。当前标准为 **NeroliSubs QC v1**（使用 ITU-R BS.1770 / EBU R128 测量方法）：48 kHz、综合响度 −18 ± 1 LUFS、真峰值 ≤ −1 dBTP、开头 20 ms 峰值、直流偏移、声道相关与合并衰减等。顶部显示后台进度，可继续试听和打轴。至少双核、可用设备内存指标不低于 4 GB（或浏览器未提供该指标）时，30 秒以上且不超过 64 MiB 的音频使用两个 FFmpeg Worker 并行质检。黄色项自动修复，红色项保留在工程报告中供人工复核。播放中等待暂停后换源，已暂停时立即换源，完成前不能导出或保存工程。开头静音超过 0.5 秒、尾部静音超过 2 秒属于可自动修复项，修复时会裁掉首尾静音；修复生成独立 M4A，直接用于打轴和导出，不复检。工程会内嵌当前使用的修复副本。MP4 使用 48 kHz 双声道 AAC-LC，目标码率 256 kbps。
 
 ## 命令行快速开始
 
@@ -75,10 +81,9 @@ Cloudflare Pages 跟踪 `main` 分支，使用 `bun run build` 构建并发布 `
 
 编辑器可在项目根对象添加 `"$schema": "./nerolisubs.schema.json"`。Schema 描述新项目结构，旧项目仍可导入。check 单独检查时间和标题重叠，追加 --json 可让错误以 JSON 写入 stderr。原文用 en，译文用 zh，时间单位为秒。生成视频需桌面版。
 
-
 ## 可移植工程
 
-在导出菜单选择「工程 JSON」。音频、静态背景、标题、字幕起止秒数、分组、未打轴文稿、字形和版式随工程保存。未加载音频也可保存草稿。音频用 audioBase64，图片用 background.data 的 Data URL，Base64 约增加三分之一体积。字体沿用本地缓存和按需下载。请只分享有权分发的素材。
+在导出菜单选择「NeroliSubs 工程」保存为 .nsubs。音频、静态背景、标题、字幕起止秒数、分组、未打轴文稿、字形和版式随工程保存。未加载音频也可保存草稿。默认工程直接存储媒体字节。选择「兼容 JSON」时，音频用 audioBase64，图片用 background.data 的 Data URL，Base64 约增加三分之一体积。字体沿用本地缓存和按需下载。请只分享有权分发的素材。
 
     nerolisubs init draft.json --draft lyrics.txt --audio song.wav
     nerolisubs pack lyrics.srt show.json --audio song.wav --layout led --background stage.jpg --mask off
@@ -94,9 +99,9 @@ inspect 省略媒体字节。编辑 changes.json 后用 edit 合并，slides 整
 
 修复副本使用 M4A 封装 AAC-LC，48 kHz 双声道，目标 256 kbps。工程仅嵌入当前工作音频。修复后导出 MP4 直接复用 AAC 音轨。
 
-桌面版通过文件菜单打开、保存和另存为工程。快捷键为 Ctrl/⌘ O、Ctrl/⌘ S 和 Ctrl/⌘ Shift S。拖入工程后首次保存需选择位置。
+桌面版通过文件菜单打开、保存和另存为工程，也会注册 `.nsubs` 文件关联；双击工程可直接在编辑器中打开。macOS、Windows NSIS 安装包和 Linux DEB 分别携带独立的 `.nsubs` 文档图标。快捷键为 Ctrl/⌘ O、Ctrl/⌘ S 和 Ctrl/⌘ Shift S。拖入工程后首次保存需选择位置。
 
-修复副本为 AAC-LC 音轨（M4A），工程只保存当前工作音频。共享时间轴操作在 src/core.js，输入为毫秒及从零开始的下标，CLI 对外使用秒和从一开始的编号。操作返回新时间轴，文件写入由调用方负责。
+共享时间轴操作在 src/core.js，输入为毫秒及从零开始的下标，CLI 对外使用秒和从一开始的编号。操作返回新时间轴，文件写入由调用方负责。
 
 脚本和 MCP 适配器可直接使用 src/core.js 导出的 applyEdits(cues, batch)。nerolisubs help --json 的 operations 给出批处理参数。nerolisubs edit show.json new.json --ops ops.json 读取同一批操作，使用从 0 开始的序号和整数毫秒。每步读取上一步排序后的时间轴，整批成功才写入新工程。例如 ops.json 可写为
 
@@ -106,7 +111,7 @@ inspect 省略媒体字节。编辑 changes.json 后用 edit 合并，slides 整
 
 src/domain 中的 execute 接收 {cues,editor,meta} 和操作数组。命令行 edit --ops 也支持 draft、joinDraft、splitDraft、timeDraft 和批内 undo / redo。操作时间使用毫秒，工程 JSON 中 slides 使用秒。
 
-桌面适配器可从 Vue 根组件调用 readProject() 读取当前未保存内容及 id、revision。editProject({id,revision,operations}) 在同一事件循环内校验并提交，整批写入一条撤销记录。STALE_PROJECT 时须重新读取并核对目标，PROJECT_BUSY 时稍后重试。版本只在当前打开的会话有效。文件模式 CLI 不连接 GUI，MCP 传输层尚未接入。
+桌面适配器可从 Vue 根组件调用 readProject() 读取当前未保存内容及 id、revision。editProject({id,revision,operations}) 在同一事件循环内校验并提交，整批写入一条撤销记录。STALE_PROJECT 时须重新读取并核对目标，PROJECT_BUSY 时稍后重试。版本只在当前打开的会话有效。文件模式 CLI 独立读写磁盘工程。要编辑桌面窗口中的内容，可用 live 或 stdio MCP 连接当前会话。
 
 ### 桌面协作
 

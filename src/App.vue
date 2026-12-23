@@ -12,6 +12,7 @@ import {
   Redo2,
   Import,
   Download,
+  MonitorDown,
   Settings2,
   Play,
   Pause,
@@ -26,8 +27,10 @@ import {
   GripVertical,
   X,
 } from "lucide-vue-next";
+import DesktopDownloads from "./DesktopDownloads.vue";
 import AgentPanel from "./AgentPanel.vue";
 import { useAgent } from "./agent.js";
+import { checkAudioSize } from "./domain/audioLimits.js";
 import { packProject, unpackProject } from "./archive.js";
 import Intro from "./Intro.vue";
 import { useUiFont } from "./ui-font";
@@ -36,7 +39,7 @@ import { useUpdates } from "./updates";
 const { desktop, current, update, check, checking, status, openGitHub } =
   useUpdates();
 import Timeline from "./Timeline.vue";
-import { parse, serialize, manuscript, stamp, ms, body, pad } from "./formats";
+import { parse, serialize, draftModel, stamp, ms, body, pad } from "./formats";
 const defaults = {
   sourceVariant: "auto",
   fontVariant: "sc",
@@ -52,10 +55,12 @@ const meta = ref({ ...defaults }),
   editing = ref(true);
 const cues = ref([]),
   selected = ref(),
+  editingCue = ref(null),
   draft = ref(""),
   pending = ref(),
   zoom = ref(75),
   rate = ref(1);
+const pointer = ref({ x: innerWidth / 2, y: innerHeight / 2 });
 const audio = new Audio(),
   peaks = shallowRef(),
   now = ref(0),
@@ -72,16 +77,22 @@ const input = ref(),
 const introKey = "nerolisubs.intro.v1";
 const introActive = ref(false);
 let introBackup;
-const fullTour = ref(false);
-function openIntro(full = false) {
-  fullTour.value = full;
+const demoPhase = ref("");
+function openIntro() {
+  if (
+    checkingFile.value ||
+    busy.value ||
+    fileBusy.value ||
+    rendering.value !== null
+  )
+    return;
   finish();
   audio.pause();
   modal.value = "";
   if (!introActive.value) {
     introBackup = {
       cues: cues.value,
-
+      scroll: timeline.value?.$el.scrollLeft ?? 0,
       zoom: zoom.value,
       draft: draft.value,
       joins: [...joins.value],
@@ -106,13 +117,14 @@ function openIntro(full = false) {
     total.value = 0;
     peaks.value = null;
 
-    zoom.value = Math.min(75, innerWidth / 14.5);
+    zoom.value = innerWidth / 14;
     now.value = 0;
     name.value = "";
     tab.value = "稿";
     view.value = "time";
     chosen.value = [];
     selected.value = null;
+    editingCue.value = null;
     editing.value = true;
     introActive.value = true;
   }
@@ -175,57 +187,50 @@ function musicPeaks() {
   });
   return waveform([data], 24000);
 }
-let lastPhase;
-function introTime({ id, time, dialog, layout = "portrait" }) {
+function introTime({ id, time }) {
   if (!introActive.value) return;
+  zoom.value = innerWidth / 14;
   now.value = time;
-  if (lastPhase === id) return;
-  lastPhase = id;
-  modal.value = dialog || "";
-  meta.value.layout = layout;
-  total.value = ["welcome", "import"].includes(id) ? 0 : 14000;
-  name.value = total.value ? "末班车.wav" : "";
-  peaks.value = total.value ? (music ??= musicPeaks()) : null;
-  const writing = ["paste", "select", "group"].includes(id);
-  const timing = ["j", "k", "gap", "drag"].includes(id);
-  const left = Math.max(1, song.filter((c) => c.end <= time).length);
-  draft.value = writing || timing ? song.slice(left).map(body).join("\n") : "";
-  joins.value = ["group", "j"].includes(id) ? [1] : [];
-  editing.value = id === "paste";
-  tab.value = ["edit", "add"].includes(id) ? "轴" : "稿";
-  view.value = ["select", "group"].includes(id)
-    ? "稿"
-    : id === "edit"
-      ? "轴"
-      : "time";
-  chosen.value =
-    id === "select" ? [0, 1] : id === "group" ? [0] : id === "edit" ? [3] : [];
-  cues.value =
-    !total.value || id === "prompt"
-      ? []
-      : song.slice(
-          0,
-          writing || timing
-            ? left
-            : id === "title" || id === "settings"
-              ? 1
-              : song.length,
-        );
-  selected.value =
-    id === "title" ? cues.value[0] : id === "edit" ? cues.value[3] : null;
-  pending.value =
-    timing && id !== "gap"
-      ? {
-          start: song[left].start,
-          key: id === "drag" ? "drag" : "Key" + id.toUpperCase(),
-          text: body(song[left]),
-        }
-      : null;
+  if (demoPhase.value === id) return;
+  demoPhase.value = id;
+  modal.value = id === "mp4" ? "导出" : "";
+  const empty = id === "file";
+  total.value = empty ? 0 : 14000;
+  name.value = empty ? "" : "末班车.wav";
+  peaks.value = empty ? null : (music ??= musicPeaks());
+  const grouping = ["first", "both", "group"].includes(id);
+  const typing = ["file", "title", "paste", "done"].includes(id);
+  const drawing = ["j", "k", "drag"].includes(id);
+  const complete = ["drop", "export", "mp4"].includes(id);
+  const count = empty
+    ? 0
+    : complete
+      ? song.length
+      : id === "k"
+        ? 2
+        : ["gap", "aim", "drag"].includes(id)
+          ? 3
+          : 1;
+  cues.value = song.slice(0, count);
+  draft.value =
+    empty || id === "title" ? "" : song.slice(count).map(body).join("\n\n");
+  joins.value =
+    count === 1 && !["first", "both", "paste", "done"].includes(id) ? [1] : [];
+  editing.value = typing;
+  tab.value = complete ? "轴" : "稿";
+  view.value = grouping ? "稿" : "time";
+  chosen.value = grouping ? (id === "both" ? [0, 1] : [0]) : [];
+  pending.value = drawing
+    ? {
+        start: song[count].start,
+        key: id === "drag" ? "drag" : "Key" + id.toUpperCase(),
+        text: body(song[count]),
+      }
+    : null;
 }
 function closeIntro() {
-  lastPhase = undefined;
+  demoPhase.value = "";
   modal.value = "";
-  introActive.value = false;
   pending.value = null;
   if (!introBackup) return;
   const b = introBackup;
@@ -246,7 +251,12 @@ function closeIntro() {
   view.value = b.view;
   chosen.value = b.chosen;
   selected.value = b.selected;
+  editingCue.value = null;
   editing.value = b.editing;
+  introActive.value = false;
+  nextTick(() => {
+    if (timeline.value) timeline.value.$el.scrollLeft = b.scroll;
+  });
 }
 onMounted(() => {
   try {
@@ -289,7 +299,8 @@ const joins = ref([]),
   chosen = ref([]),
   anchor = ref(0),
   view = ref("time");
-const units = computed(() => manuscript(draft.value, mode.value));
+const draftState = computed(() => draftModel(draft.value, mode.value));
+const units = computed(() => draftState.value.units);
 const groups = computed(() => draftGroups(units.value, joins.value));
 const rows = computed(() => groups.value.map((g) => g.parts.join("\n")));
 const draftLines = (g) => pairGroup(g, mode.value);
@@ -307,6 +318,15 @@ const preview = computed(() => {
 const nextCueText = computed(() =>
   pending.value && rows.value[1] ? rows.value[1] : "",
 );
+const nextCueStyle = computed(() => {
+  const styleInfo = nextCueText.value ? 300 : 0;
+  const x = Math.max(
+    8,
+    Math.min(innerWidth - styleInfo - 8, pointer.value.x + 18),
+  );
+  const y = Math.max(8, Math.min(innerHeight - 120, pointer.value.y + 18));
+  return { left: x + "px", top: y + "px" };
+});
 function timelineFocus() {
   view.value = "time";
   chosen.value = [];
@@ -330,25 +350,21 @@ function pick(i, e = {}) {
   }
   view.value = tab.value;
   selected.value = tab.value === "轴" ? cues.value[chosen.value.at(-1)] : null;
+  if (editingCue.value && editingCue.value !== selected.value)
+    editingCue.value = null;
 }
 function draftSelection(el) {
   if (document.activeElement !== el || el.value !== draft.value) return;
   const start = el.selectionStart,
     end = Math.max(start, el.selectionEnd - 1);
-  let offset = 0,
-    n = 0;
   const ids = [];
-  for (const line of el.value.split("\n")) {
-    if (line.trim()) {
-      const unit = Math.floor(n++ / (mode.value.includes("-") ? 2 : 1));
-      if (offset <= end && offset + line.length >= start) {
-        const id = groups.value.findIndex(
-          (g) => g.first <= unit && unit < g.first + g.parts.length,
-        );
-        if (id >= 0 && !ids.includes(id)) ids.push(id);
-      }
+  for (const line of draftState.value.lines) {
+    if (line.start <= end && line.end >= start) {
+      const id = groups.value.findIndex(
+        (g) => g.first <= line.unit && line.unit < g.first + g.parts.length,
+      );
+      if (id >= 0 && !ids.includes(id)) ids.push(id);
     }
-    offset += line.length + 1;
   }
   chosen.value = ids;
   anchor.value = ids[0] ?? 0;
@@ -390,7 +406,11 @@ function groupSelection(split) {
   if (!split && (ids.length < 2 || ids.at(-1) - ids[0] + 1 !== ids.length))
     return message("请选择相邻的多行");
   if (view.value === "稿") {
-    const last = groups.value[ids.at(-1)];
+    const count = split
+      ? groups.value
+          .slice(ids[0], ids.at(-1) + 1)
+          .reduce((total, group) => total + group.parts.length, 0)
+      : 1;
     if (
       !runEdit({
         op: split ? "splitDraft" : "joinDraft",
@@ -399,19 +419,19 @@ function groupSelection(split) {
       })
     )
       return;
-    const el = document.querySelector(".draft");
-    if (el) {
-      draftSelection(el);
-      return;
-    }
-    pick(ids[0]);
-    if (split)
-      pick(
-        groups.value.findIndex(
-          (g) => g.first === last.first + last.parts.length - 1,
-        ),
-        { shiftKey: true },
-      );
+    nextTick(() => {
+      const el = document.querySelector(".draft");
+      if (el && el === document.activeElement && el.value === draft.value) {
+        draftSelection(el);
+        return;
+      }
+      const start = Math.min(ids[0], Math.max(0, groups.value.length - 1));
+      pick(start);
+      if (split && count > 1)
+        pick(Math.min(start + count - 1, groups.value.length - 1), {
+          shiftKey: true,
+        });
+    });
     return;
   }
   const list = ids.map((i) => cues.value[i]);
@@ -481,7 +501,7 @@ const session = liveProject({
   busy: () =>
     !!(
       checkingFile.value ||
-      rendering.value ||
+      rendering.value !== null ||
       busy.value ||
       pending.value ||
       introActive.value ||
@@ -494,6 +514,7 @@ const session = liveProject({
     draft.value = result.editor.draft;
     joins.value = result.editor.joins;
     selected.value = null;
+    editingCue.value = null;
     timelineFocus();
   },
 });
@@ -540,15 +561,20 @@ function undo(from, to) {
   draft.value = data.draft;
   joins.value = data.joins;
   timelineFocus();
+  settings.audio = meta.value.audio;
+  if (mediaFile) settings.audioType = mediaFile.type;
+  else delete settings.audioType;
   meta.value = settings;
   mode.value = data.mode;
   limit.value = data.limit;
   selected.value = null;
+  editingCue.value = null;
   editing.value = !draft.value;
 }
 function insert(c) {
   if (!runEdit({ op: "insert", cue: c })) return;
   selected.value = c;
+  editingCue.value = null;
   nextTick(() =>
     document
       .querySelector(".item.current")
@@ -558,6 +584,7 @@ function insert(c) {
 function create(start, end, index = 0) {
   if (end - start < 50) return message("字幕至少需要 50 毫秒");
   timelineFocus();
+  editingCue.value = null;
   if (groups.value[index]) {
     const previous = new Set(cues.value);
     if (!runEdit({ op: "timeDraft", start, end, index })) return;
@@ -565,7 +592,7 @@ function create(start, end, index = 0) {
   } else {
     insert({ type: "lyric", start, end, lines: [{ zh: "", en: "" }] });
     tab.value = "轴";
-    nextTick(() => document.querySelector(".inspector textarea")?.focus());
+    if (selected.value) openCueEditor(selected.value);
   }
 }
 function add(t = now.value, i = 0) {
@@ -592,11 +619,14 @@ function insertPage(type, start = now.value) {
       : { type, start, end, lines: [] },
   );
   if (type === "title")
-    nextTick(() =>
-      document
-        .querySelector('.inspector textarea[placeholder="中文标题"]')
-        ?.focus(),
-    );
+    nextTick(() => {
+      if (selected.value) openCueEditor(selected.value);
+      nextTick(() =>
+        document
+          .querySelector('.cue-editor textarea[placeholder="中文标题"]')
+          ?.focus(),
+      );
+    });
 }
 function resize(c, start, end) {
   if (
@@ -607,20 +637,30 @@ function resize(c, start, end) {
   )
     return message("请检查起止时间");
   const old = new Set(cues.value);
+  const wasEditing = editingCue.value === c;
   if (!runEdit({ op: "retime", index: cues.value.indexOf(c), start, end }))
     return;
-  if (selected.value === c)
-    selected.value = cues.value.find((c) => !old.has(c));
-  if (view.value === "轴" && selected.value)
+  const next = cues.value.find((item) => !old.has(item));
+  if (selected.value === c) selected.value = next;
+  if (wasEditing) editingCue.value = next;
+  if (view.value === "轴" && selected.value && !wasEditing)
     pick(cues.value.indexOf(selected.value));
 }
-function remove() {
-  if (selected.value) {
+function remove(target = selected.value) {
+  if (target) {
     timelineFocus();
-    if (!runEdit({ op: "remove", index: cues.value.indexOf(selected.value) }))
-      return;
-    selected.value = null;
+    if (!runEdit({ op: "remove", index: cues.value.indexOf(target) })) return;
+    if (selected.value === target) selected.value = null;
+    if (editingCue.value === target) editingCue.value = null;
   }
+}
+function openCueEditor(c) {
+  if (!c) return;
+  selected.value = c;
+  editingCue.value = c;
+}
+function closeCueEditor() {
+  editingCue.value = null;
 }
 function cap() {
   limit.value = applyLimit(cues.value, total.value, limit.value);
@@ -633,6 +673,10 @@ function seek(t) {
 function select(c) {
   selected.value = c;
   seek(c.start);
+}
+function timelineSelect(c) {
+  selected.value = c;
+  if (editingCue.value && editingCue.value !== c) editingCue.value = null;
 }
 function skip(dir) {
   const list = cues.value.map((c) => c.start);
@@ -657,6 +701,7 @@ audio.onpause = () => {
   cancelAnimationFrame(frame);
   sync();
   finish();
+  commitReady();
 };
 async function toggle() {
   if (!total.value) return input.value.click();
@@ -668,26 +713,75 @@ async function toggle() {
     message("音频无法播放，请换用 WAV 或 MP3");
   }
 }
-async function loadAudio(file) {
-  audio.pause();
+async function prepareAudio(file, signal) {
   const ctx = new OfflineAudioContext(1, 1, 48000);
-  const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
-  const wave = waveform(
-    Array.from({ length: decoded.numberOfChannels }, (_, i) =>
-      decoded.getChannelData(i),
-    ),
-    decoded.sampleRate,
+  const decoded = await ctx
+    .decodeAudioData(await file.arrayBuffer())
+    .catch(() => {
+      throw Error(
+        file.name + " 解码失败，请检查文件是否损坏或浏览器是否支持该编码",
+      );
+    });
+  if (!decoded.length) throw Error("音频为空");
+  signal?.throwIfAborted();
+  const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) =>
+    decoded.getChannelData(i),
   );
+  const worker = new Worker(new URL("./waveform.worker.js", import.meta.url), {
+    type: "module",
+  });
+  let abort;
+  const wave = await new Promise((resolve, reject) => {
+    abort = () => reject(signal.reason);
+    signal?.addEventListener("abort", abort);
+    worker.onmessage = ({ data }) => resolve(data);
+    worker.onerror = (event) => reject(Error(event.message || "波形生成失败"));
+    worker.postMessage(
+      { channels, rate: decoded.sampleRate },
+      channels.map((channel) => channel.buffer),
+    );
+  }).finally(() => {
+    signal?.removeEventListener("abort", abort);
+    worker.terminate();
+  });
+  return { file, wave, duration: Math.round(decoded.duration * 1000) };
+}
+let replacedDuration = 0;
+function clearAudio() {
+  pending.value = null;
+  audio.pause();
+  cancelAnimationFrame(frame);
+  playing.value = false;
+  if (audio.src) URL.revokeObjectURL(audio.src);
+  audio.removeAttribute("src");
+  audio.load();
+  mediaFile = null;
+  peaks.value = quality.value = null;
+  name.value = "";
+  total.value = now.value = 0;
+  meta.value.audio = "";
+  delete meta.value.audioType;
+  timeline.value.reveal(0);
+}
+function replaceAudio() {
+  replacedDuration = total.value;
+  clearAudio();
+  modal.value = "";
+}
+function installAudio({ file, wave, duration }, position = 0) {
+  audio.pause();
   const url = URL.createObjectURL(file),
     old = audio.src;
   mediaFile = file;
+  meta.value.audioType = file.type;
 
   audio.src = url;
   audio.load();
   if (old) URL.revokeObjectURL(old);
   peaks.value = wave;
-  total.value = Math.round(decoded.duration * 1000);
-  now.value = 0;
+  total.value = duration;
+  now.value = Math.min(duration, position);
+  if (now.value) audio.currentTime = now.value / 1000;
   if (
     !meta.value.title ||
     meta.value.title === name.value.replace(/\.[^.]+$/, "")
@@ -696,7 +790,7 @@ async function loadAudio(file) {
   name.value = file.name;
   meta.value.audio = "./" + file.name;
   cap();
-  timeline.value.reveal(0);
+  timeline.value.reveal(now.value);
 }
 function embed(file) {
   return new Promise((resolve, reject) => {
@@ -707,53 +801,92 @@ function embed(file) {
   });
 }
 async function files(list, nativeOpen = false) {
-  if (introActive.value && list.length) closeIntro();
-  if (busy.value) return;
-  let importedAudio = false;
-  busy.value = true;
   over.value = false;
+  const batch = Array.from(list);
+  if (!nativeOpen) input.value.value = "";
+  if (!batch.length) return;
+  if (
+    busy.value ||
+    (!nativeOpen && fileBusy.value) ||
+    rendering.value !== null
+  ) {
+    message("当前任务尚未完成，请稍后再导入");
+    return;
+  }
+  if (
+    job &&
+    batch.some(
+      (file) =>
+        !/[.](txt|srt|vtt|lrc|ass|ssa)$/i.test(file.name) ||
+        file.type.startsWith("audio/"),
+    )
+  )
+    return message("音频处理尚未完成，请稍后再导入");
+  if (introActive.value) closeIntro();
+  busy.value = true;
+  let source = "";
   try {
-    const batch = Array.from(list);
-    const audioFiles = batch.filter(
-      (f) =>
-        f.type.startsWith("audio/") ||
-        /\.(wav|m4a|mp3|flac|ogg|aac|opus)$/i.test(f.name),
-    );
-    if (audioFiles.length) {
-      const result = await preflight(audioFiles.at(-1));
-      if (!result) return;
-      await loadAudio(result.file);
-      quality.value = result.report;
-      importedAudio = true;
-    }
-    for (const file of batch.filter((f) => !audioFiles.includes(f))) {
-      const archive = /\.nsubs$/i.test(file.name);
-      const ext = archive ? "json" : file.name.split(".").pop().toLowerCase();
-      if (!["txt", "srt", "vtt", "lrc", "ass", "ssa", "json"].includes(ext))
-        throw Error("不支持此文件类型");
-      const text = archive
-        ? JSON.stringify(
-            unpackProject(new Uint8Array(await file.arrayBuffer())),
-          )
-        : await file.text();
-      if (ext === "txt") {
-        timelineFocus();
-        save();
-        draft.value = [draft.value, text.trim()].filter(Boolean).join("\n");
-        tab.value = "稿";
-        editing.value = false;
+    const docs = [];
+    let sound, timelineFile;
+    for (const file of batch) {
+      source = file.name;
+      if (!file.size) throw Error("文件为空");
+      const ext = file.name.split(".").pop().toLowerCase();
+      if (
+        /^(wav|m4a|mp3|flac|ogg|aac|opus|aif|aiff|wma|webm)$/.test(ext) ||
+        file.type.startsWith("audio/")
+      ) {
+        if (sound) throw Error("一次只能导入一个音频");
+        checkAudioSize(file.size);
+        sound = file;
         continue;
       }
-      const result = parse(
-        text,
-        ext,
-        mode.value,
-        limit.value * 1000,
-        total.value,
-      );
-      const { audioBase64, editor, quality: storedReport } = result.meta;
-      if (ext === "json" && result.meta.nerolisubs === 1) {
-        if (audioBase64 && !importedAudio) {
+      if (
+        !["txt", "srt", "vtt", "lrc", "ass", "ssa", "json", "nsubs"].includes(
+          ext,
+        )
+      )
+        throw Error("不支持此文件类型");
+      if (ext !== "txt") {
+        if (timelineFile) throw Error("一次只能导入一个时间轴或工程");
+        timelineFile = file;
+      }
+      if (file.size > 257 * 1024 ** 2) throw Error("工程或字幕文件过大");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const text =
+        ext === "nsubs"
+          ? JSON.stringify(unpackProject(bytes, checkAudioSize))
+          : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      if (!text.trim() || text.includes("\0"))
+        throw Error("请使用非空 UTF-8 文本");
+      docs.push({ file, text, ext: ext === "nsubs" ? "json" : ext });
+    }
+
+    let prepared, report;
+    for (const doc of docs) {
+      if (doc.ext === "txt") continue;
+      source = doc.file.name;
+      doc.result = parse(doc.text, doc.ext, mode.value, limit.value * 1000, 0);
+      const { audioBase64, editor, ...meta } = doc.result.meta;
+      if (meta.nerolisubs === 1) {
+        if (
+          editor &&
+          (typeof editor !== "object" ||
+            typeof (editor.draft ?? "") !== "string" ||
+            !Array.isArray(editor.joins ?? []) ||
+            !Object.hasOwn(modes, editor.mode ?? "auto"))
+        )
+          throw Error("工程文稿格式无效");
+        if (audioBase64 && !sound) {
+          checkAudioSize(
+            Math.floor((audioBase64.length * 3) / 4) -
+              (audioBase64.endsWith("==")
+                ? 2
+                : audioBase64.endsWith("=")
+                  ? 1
+                  : 0),
+          );
+          const result = doc.result;
           const bytes = Uint8Array.fromBase64
             ? Uint8Array.fromBase64(audioBase64)
             : Uint8Array.from(atob(audioBase64), (c) => c.charCodeAt(0));
@@ -762,20 +895,50 @@ async function files(list, nativeOpen = false) {
             result.meta.audio?.split(/[\\/]/).pop() || "song.wav",
             { type: result.meta.audioType || "audio/wav" },
           );
-          await loadAudio(restored);
-          quality.value = storedReport || null;
-        } else if (!importedAudio && mediaFile) {
-          audio.pause();
-          URL.revokeObjectURL(audio.src);
-          audio.removeAttribute("src");
-          audio.load();
-          mediaFile = null;
-          peaks.value = null;
-          quality.value = null;
-          name.value = "";
-          total.value = 0;
-          now.value = 0;
+          if (meta.quality?.encodedAAC) {
+            await probeAudio(restored);
+            prepared = await prepareAudio(restored);
+            report = meta.quality;
+          } else sound = restored;
         }
+      }
+    }
+    // Reject oversized mixed batches before replacing any project state.
+    if (sound && docs.length) {
+      source = sound.name;
+      await probeAudio(sound);
+    }
+    if (disposed) return;
+    for (const doc of docs) {
+      if (!doc.result) continue;
+      source = doc.file.name;
+      const duration =
+        prepared?.duration ??
+        (doc.result.meta.nerolisubs === 1 ? 0 : total.value);
+      if (duration) applyLimit(doc.result.cues, duration, limit.value);
+    }
+
+    const previousDuration =
+      sound && !timelineFile ? total.value || replacedDuration : 0;
+    if (prepared) {
+      installAudio(prepared);
+      replacedDuration = 0;
+      quality.value = report;
+    }
+
+    for (const { ext, text, result } of docs) {
+      if (ext === "txt") {
+        timelineFocus();
+        save();
+        draft.value = [draft.value, text.trim()].filter(Boolean).join("\n\n");
+        tab.value = "稿";
+        editing.value = false;
+        continue;
+      }
+      const { editor } = result.meta;
+      if (ext === "json" && result.meta.nerolisubs === 1) {
+        if (!prepared) clearAudio();
+        replacedDuration = 0;
         draft.value = editor?.draft || "";
         joins.value = editor?.joins || [];
         mode.value = editor?.mode || "auto";
@@ -795,9 +958,10 @@ async function files(list, nativeOpen = false) {
           ...result.meta,
           fontVariant: result.meta.fontVariant || "sc",
         };
-      if (importedAudio && mediaFile) meta.value.audio = "./" + mediaFile.name;
+      if (sound && mediaFile) meta.value.audio = "./" + mediaFile.name;
       tab.value = "轴";
       timelineFocus();
+      editingCue.value = null;
       if (cues.value.length) select(cues.value[0]);
       else {
         selected.value = null;
@@ -806,102 +970,152 @@ async function files(list, nativeOpen = false) {
       if (ext === "lrc")
         message("已导入 LRC · 单句最长 " + limit.value + " 秒，可在设置中调整");
     }
-    if (importedAudio && !cues.value.some((c) => c.type === "title")) {
-      if (pageEnd(0) > 0) modal.value = "添加标题页？";
-      else message("片头已占用。留出空白后，可在字幕栏点 + 添加标题页");
-    }
+    if (sound) processAudio(sound, previousDuration);
     return true;
   } catch (e) {
-    message(e.message || String(e));
+    message(source + " · " + (e.message || String(e)));
   } finally {
     busy.value = false;
-    input.value.value = "";
   }
 }
 let mediaFile;
 const quality = ref(null),
-  candidate = ref(null),
-  checkingFile = ref("");
-const reportView = computed(() => candidate.value || quality.value);
+  checkingFile = ref(""),
+  qcProgress = ref(0);
+const reportView = quality;
 const colors = ["#81d9a0", "#ffda71", "#ff8e87"];
-const qcProgress = ref(0),
-  confirmRisk = ref(false);
-let decide, job;
+let job;
 function dismiss() {
-  if (job) job.abort();
-  decide?.("cancel");
+  if (busy.value || rendering.value !== null) return;
   modal.value = "";
 }
-function choose(action) {
-  if (
-    action !== "cancel" &&
-    candidate.value?.level === 2 &&
-    !confirmRisk.value
-  ) {
-    confirmRisk.value = action;
-    return;
+function cancelImport() {
+  if (!job || !window.confirm("中止当前导入？已完成的处理将丢失。")) return;
+  job.controller.abort();
+  if (job.preview) clearAudio();
+  job = null;
+  checkingFile.value = "";
+}
+function alignCues(list, offset) {
+  for (const cue of list) {
+    cue.start = Math.max(0, cue.start - offset);
+    cue.end = Math.max(cue.start + 1, cue.end - offset);
+    if (cue.lrcUntil != null)
+      cue.lrcUntil = Math.max(cue.start + 1, cue.lrcUntil - offset);
   }
-  decide?.(action);
 }
-function updateCheck(value, label) {
-  if (job?.signal.aborted) return;
-  qcProgress.value = Math.max(qcProgress.value, Math.floor(value));
-  if (label) checkingFile.value = label;
-}
-async function preflight(file) {
-  const controller = (job = new AbortController());
-  const { signal } = controller;
-  modal.value = "音频质检";
-  try {
-    let plan;
-    while (!signal.aborted) {
-      qcProgress.value = 0;
-      checkingFile.value = plan ? "修复音频" : "正在质检";
-      let report;
-      try {
-        const { inspect } = await import("./quality");
-        signal.throwIfAborted();
-        const result = await inspect(file, signal, plan, updateCheck);
-        signal.throwIfAborted();
-        if (plan) {
-          return { file: result, report: workingReport(plan) };
-        }
-        report = result;
-      } catch (error) {
-        if (signal.aborted) return;
-        console.error(error);
-        report = {
-          status: plan ? "修复失败" : "质检未完成",
-          failed: true,
-          level: 2,
-          items: [],
-        };
-      }
-      candidate.value = report;
-      checkingFile.value = "";
-      if (report.level === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 700));
-        if (!signal.aborted) return { file, report };
-        return;
-      }
-      const action = await new Promise((resolve) => (decide = resolve));
-      decide = null;
-      confirmRisk.value = false;
-      if (action === "cancel") return;
-      if (action === "continue") return { file, report };
-      if (action === "fix") plan = report;
+function commitReady() {
+  if (!job?.ready || !audio.paused || playing.value) return;
+  const { ready, report, previousDuration, preview } = job;
+  const offset =
+    preview && report.fixed ? Math.round(report.trimStart * 1000) : 0;
+  if (offset) {
+    alignCues(cues.value, offset);
+    for (const entry of [...past.value, ...future.value]) {
+      const state = JSON.parse(entry.json);
+      alignCues(state.cues, offset);
+      entry.json = JSON.stringify(state);
     }
-  } finally {
-    candidate.value = null;
-    checkingFile.value = "";
-    confirmRisk.value = false;
+  }
+  installAudio(ready, Math.max(0, now.value - offset));
+  quality.value = report;
+  replacedDuration = 0;
+  job = null;
+  checkingFile.value = "";
+  const changed =
+    previousDuration && Math.abs(previousDuration - total.value) > 50;
+  message(
+    "已切换至 AAC" +
+      (report.level === 2 ? " · 仍有项目需人工处理" : "") +
+      (changed
+        ? " · 时长从 " +
+          stamp(previousDuration) +
+          " 变为 " +
+          stamp(total.value) +
+          "，请核对字幕时间"
+        : ""),
+  );
+}
+async function probeAudio(file) {
+  const { inspect } = await import("./quality");
+  await inspect(file, new AbortController().signal, null, undefined, false, {
+    probeOnly: true,
+  });
+}
+async function processAudio(file, previousDuration) {
+  const task = (job = { controller: new AbortController(), previousDuration });
+  const { signal } = task.controller;
+  checkingFile.value = "正在质检";
+  qcProgress.value = 0;
+  // A local preview is disposable. Never interrupt an existing track.
+  function onProbed() {
+    if (mediaFile || job !== task) return;
+    prepareAudio(file, signal).then(
+      (prepared) => {
+        if (job !== task || task.ready) return;
+        task.preview = true;
+        installAudio(prepared, now.value);
+      },
+      (error) => {
+        // Web Audio lacks some codecs. FFmpeg remains authoritative.
+        if (!signal.aborted && job === task)
+          console.info("无法试听原文件，等待 AAC", error.message);
+      },
+    );
+  }
+  let encoding = false;
+  function progress(value, label) {
+    if (job !== task) return;
+    qcProgress.value = Math.max(qcProgress.value, Math.floor(value));
+    if (label) checkingFile.value = label;
+  }
+  try {
+    const { inspect } = await import("./quality");
+    signal.throwIfAborted();
+    const report = await inspect(file, signal, null, progress, false, {
+      onProbed,
+    });
+    signal.throwIfAborted();
+    const repair = report.items.some((i) => i.level === 1);
+    encoding = true;
+    qcProgress.value = 0;
+    checkingFile.value = "转码 AAC";
+    const encoded = await inspect(
+      file,
+      signal,
+      repair ? report : null,
+      progress,
+      !repair,
+    );
+    signal.throwIfAborted();
+    checkingFile.value = "生成波形";
+    const ready = await prepareAudio(encoded, signal);
+    signal.throwIfAborted();
+    task.ready = ready;
+    task.report = {
+      ...(repair ? workingReport(report) : report),
+      encodedAAC: true,
+    };
+    checkingFile.value = "等待暂停换源";
+    qcProgress.value = 100;
+    commitReady();
+  } catch (error) {
+    if (job !== task || signal.aborted) return;
+    task.controller.abort();
+    if (task.preview) clearAudio();
     job = null;
-    modal.value = "";
+    checkingFile.value = "";
+    message(
+      file.name +
+        (encoding ? " · 转码失败" : " · 质检失败") +
+        " · " +
+        (error.message || String(error)).slice(-180),
+    );
   }
 }
 onUnmounted(() => {
-  job?.abort();
-  decide?.("cancel");
+  job?.controller.abort();
+  job = null;
 });
 const rendering = ref(null);
 import { layouts } from "./stage";
@@ -945,7 +1159,7 @@ function saveFixed() {
 const layout = computed(() => layouts[target.value]);
 async function exportMovie() {
   const outputTarget = target.value;
-  if (!mediaFile || rendering.value !== null) return;
+  if (job || busy.value || !mediaFile || rendering.value !== null) return;
   rendering.value = -1;
   audio.pause();
   try {
@@ -975,32 +1189,68 @@ async function exportMovie() {
 }
 let nativeDocument = false;
 const fileBusy = ref(false);
+async function acceptNativeProject(bytes, invoke) {
+  if (!bytes?.byteLength) return false;
+  const loaded = await files(
+    [
+      new File(
+        [bytes],
+        new Uint8Array(bytes)[0] === 80 ? "project.nsubs" : "project.json",
+      ),
+    ],
+    true,
+  );
+  if (loaded) {
+    await invoke("accept_project");
+    nativeDocument = true;
+  }
+  return loaded;
+}
+const externalPending = ref(false);
+function requestExternalProject() {
+  externalPending.value = true;
+}
+async function receiveExternalProject() {
+  externalPending.value = false;
+  const invoke = window.__TAURI_INTERNALS__.invoke;
+  fileBusy.value = true;
+  try {
+    await acceptNativeProject(await invoke("external_project"), invoke);
+  } catch (e) {
+    message(String(e));
+  } finally {
+    fileBusy.value = false;
+  }
+}
+let stopOpenListener;
+function listenForOpenedProjects() {
+  const internals = window.__TAURI_INTERNALS__;
+  if (!internals?.transformCallback) return Promise.resolve(() => {});
+  const event = "neroli-open-project";
+  const callback = internals.transformCallback(requestExternalProject);
+  return internals
+    .invoke("plugin:event|listen", {
+      event,
+      target: { kind: "Any" },
+      handler: callback,
+    })
+    .then((eventId) => async () => {
+      internals.unregisterCallback?.(callback);
+      await internals
+        .invoke("plugin:event|unlisten", { event, eventId })
+        .catch(() => {});
+    });
+}
 async function fileAction(action) {
+  if (job) return message("请等待音频处理完成");
   if (fileBusy.value || busy.value || rendering.value !== null) return;
   modal.value = "";
   const invoke = window.__TAURI_INTERNALS__.invoke;
   fileBusy.value = true;
   try {
-    if (action === "open") {
-      const bytes = await invoke("open_project");
-      if (
-        bytes.byteLength &&
-        (await files(
-          [
-            new File(
-              [bytes],
-              new Uint8Array(bytes)[0] === 80
-                ? "project.nsubs"
-                : "project.json",
-            ),
-          ],
-          true,
-        ))
-      ) {
-        await invoke("accept_project");
-        nativeDocument = true;
-      }
-    } else await download("nsubs", action);
+    if (action === "open")
+      await acceptNativeProject(await invoke("open_project"), invoke);
+    else await download("nsubs", action);
   } catch (e) {
     message(String(e));
   } finally {
@@ -1008,6 +1258,7 @@ async function fileAction(action) {
   }
 }
 async function download(format, action) {
+  if (job || busy.value) return message("请等待音频处理完成");
   const archive = format === "nsubs",
     ext = archive ? "json" : format;
   try {
@@ -1100,6 +1351,17 @@ function key(e) {
     if (e.code === "Escape") closeIntro();
     return;
   }
+  if (e.code === "Escape" && modal.value) {
+    e.preventDefault();
+    dismiss();
+    return;
+  }
+  if (busy.value) return;
+  if (e.code === "Escape" && editingCue.value) {
+    e.preventDefault();
+    closeCueEditor();
+    return;
+  }
   if (
     !modal.value &&
     !e.isComposing &&
@@ -1126,6 +1388,14 @@ function key(e) {
     return e.shiftKey
       ? undo(future.value, past.value)
       : undo(past.value, future.value);
+  }
+  if ((e.ctrlKey || e.metaKey) && ["Equal", "Minus", "Digit0"].includes(k)) {
+    e.preventDefault();
+    if (!e.repeat)
+      k === "Digit0"
+        ? timeline.value?.setZoom?.(75, now.value)
+        : timeline.value?.zoomBy?.(k === "Equal" ? 1.25 : 0.8, now.value);
+    return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (k === "Space") {
@@ -1158,7 +1428,7 @@ function leave(e) {
   if (
     introActive.value
       ? introBackup?.draft || introBackup?.cues.length
-      : draft.value || cues.value.length
+      : job || draft.value || cues.value.length
   )
     e.preventDefault();
 }
@@ -1168,21 +1438,51 @@ const events = {
   blur: finish,
   beforeunload: leave,
 };
+let disposed = false;
+function trackPointer(event) {
+  pointer.value = { x: event.clientX, y: event.clientY };
+  moveResize(event);
+}
 onMounted(() => {
   Object.entries(events).forEach(([k, f]) => window.addEventListener(k, f));
-  window.addEventListener("pointermove", moveResize);
+  window.addEventListener("pointermove", trackPointer);
   window.addEventListener("pointerup", stopResize);
+  if (desktop) {
+    observeProject(
+      () =>
+        externalPending.value &&
+        !fileBusy.value &&
+        !busy.value &&
+        !checkingFile.value &&
+        rendering.value === null &&
+        !pending.value &&
+        !modal.value,
+      (ready) => {
+        if (ready && !disposed) receiveExternalProject();
+      },
+    );
+    window.addEventListener("focus", requestExternalProject);
+    listenForOpenedProjects()
+      .then((stop) => (disposed ? stop() : (stopOpenListener = stop)))
+      .catch((error) => console.warn("无法监听工程打开事件", error))
+      .finally(requestExternalProject);
+  }
 });
 onUnmounted(() => {
+  disposed = true;
+  stopOpenListener?.();
   audio.pause();
   URL.revokeObjectURL(audio.src);
   Object.entries(events).forEach(([k, f]) => window.removeEventListener(k, f));
-  window.removeEventListener("pointermove", moveResize);
+  window.removeEventListener("pointermove", trackPointer);
   window.removeEventListener("pointerup", stopResize);
+  window.removeEventListener("focus", requestExternalProject);
 });
 </script>
 <template>
   <v-app
+    :class="{ 'tour-mode': introActive }"
+    :data-demo="demoPhase || undefined"
     @dragover.prevent="over = $event.dataTransfer.types.includes('Files')"
     @dragleave="!$event.relatedTarget && (over = false)"
     @drop.prevent="files($event.dataTransfer.files)"
@@ -1192,7 +1492,7 @@ onUnmounted(() => {
       type="file"
       multiple
       ref="input"
-      accept="audio/*,.lrc,.nsubs,.json,.txt,.srt,.vtt,.ssa,.ass"
+      accept="audio/*,.wav,.m4a,.mp3,.flac,.ogg,.aac,.opus,.aif,.aiff,.wma,.webm,.lrc,.nsubs,.json,.txt,.srt,.vtt,.ssa,.ass"
       @change="files(input.files)"
     />
     <div
@@ -1210,8 +1510,13 @@ onUnmounted(() => {
       <template v-else>部分字体加载失败，暂用系统字体</template>
     </div>
     <header :inert="introActive">
-      <img src="../mark.svg" width="32" /><strong>NeroliSubs</strong>
-      <v-btn v-if="desktop" :disabled="busy || fileBusy" @click="modal = '文件'"
+      <img src="/nerolisubs.svg" width="32" height="32" alt="" /><strong
+        >NeroliSubs</strong
+      >
+      <v-btn
+        v-if="desktop"
+        :disabled="busy || fileBusy || !!checkingFile"
+        @click="modal = '文件'"
         >文件</v-btn
       >
       <v-btn
@@ -1219,14 +1524,24 @@ onUnmounted(() => {
         class="qc"
         size="small"
         variant="tonal"
-        :disabled="!!checkingFile"
         :color="checkingFile ? undefined : colors[quality.level]"
-        title="音频质检"
-        @click="modal = '音频质检'"
-        >{{ checkingFile || quality.status }}</v-btn
+        :title="checkingFile ? '取消音频处理' : '音频质检'"
+        @click="checkingFile ? cancelImport() : (modal = '音频质检')"
+        >{{
+          checkingFile
+            ? checkingFile + " · " + qcProgress + "% ×"
+            : quality.status
+        }}</v-btn
       >
       <span class="filename">{{ name || "未命名项目" }}</span>
       <div class="space" />
+      <v-btn
+        v-if="!desktop"
+        class="desktop-download"
+        size="small"
+        @click="modal = '下载桌面版'"
+        ><MonitorDown />下载桌面版</v-btn
+      >
       <div class="layout-bar">
         <select
           v-model="orientation"
@@ -1270,19 +1585,23 @@ onUnmounted(() => {
         ><Redo2
       /></v-btn>
       <v-btn icon title="帮助" aria-label="帮助" @click="modal = '帮助'"
-        ><CircleHelp /><i v-if="update" class="update-dot"
+        ><CircleHelp /><i v-if="update || agent.info" class="update-dot"
       /></v-btn>
       <v-btn icon title="语言与设置" @click="modal = '项目设置'"
         ><Settings2
       /></v-btn>
-      <v-btn variant="tonal" aria-label="导入" @click="input.click()"
+      <v-btn
+        variant="tonal"
+        aria-label="导入"
+        :disabled="busy || fileBusy"
+        @click="input.click()"
         ><Import /><span>导入</span></v-btn
       >
       <v-btn
         variant="flat"
         color="primary"
         aria-label="导出"
-        :disabled="!cues.length && !draft && !name"
+        :disabled="busy || !!checkingFile || (!cues.length && !draft && !name)"
         @click="modal = '导出'"
         ><Download /><span>导出</span></v-btn
       >
@@ -1310,7 +1629,27 @@ onUnmounted(() => {
             @click="editing = !editing"
             ><Check v-if="editing" /><Pencil v-else
           /></v-btn>
-          <v-btn v-else icon title="添加字幕" @click="modal = '新增'"
+          <v-btn
+            v-else-if="view === '轴' && chosen.length > 1"
+            size="small"
+            @click="groupSelection(false)"
+            >分组</v-btn
+          >
+          <v-btn
+            v-else-if="
+              view === '轴' &&
+              chosen.length === 1 &&
+              cues[chosen[0]]?.lines?.length > 1
+            "
+            size="small"
+            @click="groupSelection(true)"
+            >解组</v-btn
+          >
+          <v-btn
+            v-if="tab === '轴'"
+            icon
+            title="添加字幕"
+            @click="modal = '新增'"
             ><Plus
           /></v-btn>
         </nav>
@@ -1388,6 +1727,7 @@ onUnmounted(() => {
         <div class="stage">
           <button
             class="empty"
+            :disabled="busy"
             v-if="!total && !cues.length && !preview.length"
             @click="input.click()"
           >
@@ -1415,96 +1755,12 @@ onUnmounted(() => {
             :items="preview"
             :meta="meta"
           />
-          <div v-if="nextCueText" class="next-cue" aria-live="polite">
-            <small>下一组</small>
-            <span>{{ nextCueText }}</span>
-          </div>
-        </div>
-        <div
-          class="inspector"
-          v-if="selected"
-          @focusin="
-            view = '轴';
-            chosen = [cues.indexOf(selected)];
-            anchor = chosen[0];
-          "
-        >
-          <div class="times">
-            <input
-              v-for="k in ['start', 'end']"
-              :title="k === 'start' ? '开始' : '结束'"
-              :value="stamp(selected[k])"
-              @change="
-                resize(
-                  selected,
-                  k === 'start' ? ms($event.target.value) : selected.start,
-                  k === 'end' ? ms($event.target.value) : selected.end,
-                );
-                $event.target.value = stamp(selected[k]);
-              "
-              @keydown.enter="$event.target.blur()"
-            />
-            <div class="space" />
-            <v-btn
-              v-if="selected.type === 'lyric'"
-              icon
-              title="添加一组双语"
-              @click="
-                save();
-                selected.lines.push({ en: '', zh: '' });
-              "
-              ><Plus /></v-btn
-            ><v-btn icon title="删除字幕" @click="remove"><Trash2 /></v-btn
-            ><v-btn
-              icon
-              title="关闭编辑"
-              @click="
-                selected = null;
-                timelineFocus();
-              "
-              ><X
-            /></v-btn>
-          </div>
-          <div class="fields" v-if="selected.type === 'title'">
-            <textarea
-              rows="1"
-              v-for="(label, k) in {
-                titleEn: '外文标题',
-                titleZh: '中文标题',
-                show: '剧目',
-                cast: '卡司',
-              }"
-              :placeholder="label"
-              v-model="selected[k]"
-              @focus="save"
-            />
-          </div>
-          <div class="fields" v-else v-for="(line, i) in selected.lines">
-            <textarea
-              rows="1"
-              v-model="line.en"
-              placeholder="外文"
-              @focus="save"
-            /><textarea
-              rows="1"
-              v-model="line.zh"
-              placeholder="中文"
-              @focus="save"
-            /><button
-              v-if="selected.lines.length > 1"
-              @click="
-                save();
-                selected.lines.splice(i, 1);
-              "
-            >
-              <Minus />
-            </button>
-          </div>
         </div>
       </article>
     </main>
+    <Intro v-if="introActive" @time="introTime" @close="closeIntro" />
     <footer
-      :inert="introActive"
+      v-else
       @pointerdown.capture="timelineFocus"
       @focusin="timelineFocus"
     >
@@ -1548,6 +1804,7 @@ onUnmounted(() => {
       /><Plus />
     </footer>
     <div
+      v-if="!introActive"
       class="timeline-resizer"
       title="拖动调整时间轴高度"
       @pointerdown="startResize('timeline', $event)"
@@ -1566,60 +1823,130 @@ onUnmounted(() => {
         now,
         zoom,
         selected,
+        editing: editingCue,
         pending,
         running: playing,
       }"
       @seek="seek"
       @create="create"
       @resize="resize"
-      @select="selected = $event"
+      @select="timelineSelect"
+      @edit="openCueEditor"
+      @zoom="zoom = $event"
       @drop-line="add"
-    />
-    <Intro
-      :full="fullTour"
-      v-if="introActive"
-      @time="introTime"
-      @close="closeIntro"
-    />
-    <div class="hints">
+    >
+      <template #editor>
+        <div
+          v-if="editingCue"
+          class="cue-editor"
+          @focusin="
+            view = '轴';
+            chosen = [cues.indexOf(editingCue)];
+            anchor = chosen[0];
+          "
+        >
+          <div class="times">
+            <input
+              v-for="k in ['start', 'end']"
+              :key="k"
+              :title="k === 'start' ? '开始' : '结束'"
+              :value="stamp(editingCue[k])"
+              @change="
+                resize(
+                  editingCue,
+                  k === 'start' ? ms($event.target.value) : editingCue.start,
+                  k === 'end' ? ms($event.target.value) : editingCue.end,
+                );
+                $event.target.value = stamp(editingCue[k]);
+              "
+              @keydown.enter="$event.target.blur()"
+            />
+            <div class="space" />
+            <v-btn
+              v-if="editingCue.type === 'lyric'"
+              icon
+              title="添加一组双语"
+              @click="
+                save();
+                editingCue.lines.push({ en: '', zh: '' });
+              "
+              ><Plus /></v-btn
+            ><v-btn icon title="删除字幕" @click="remove(editingCue)"
+              ><Trash2 /></v-btn
+            ><v-btn icon title="关闭编辑" @click="closeCueEditor"><X /></v-btn>
+          </div>
+          <div class="fields" v-if="editingCue.type === 'title'">
+            <textarea
+              rows="1"
+              v-for="(label, k) in {
+                titleEn: '外文标题',
+                titleZh: '中文标题',
+                show: '剧目',
+                cast: '卡司',
+              }"
+              :key="k"
+              :placeholder="label"
+              v-model="editingCue[k]"
+              @focus="save"
+            />
+          </div>
+          <div
+            class="fields"
+            v-else
+            v-for="(line, i) in editingCue.lines"
+            :key="i"
+          >
+            <textarea
+              rows="1"
+              v-model="line.en"
+              placeholder="外文"
+              @focus="save"
+            /><textarea
+              rows="1"
+              v-model="line.zh"
+              placeholder="中文"
+              @focus="save"
+            /><button
+              v-if="editingCue.lines.length > 1"
+              class="line-remove"
+              @click="
+                save();
+                editingCue.lines.splice(i, 1);
+              "
+            >
+              <Minus />
+            </button>
+          </div>
+        </div>
+      </template>
+    </Timeline>
+    <div v-if="!introActive" class="hints">
       <kbd>Space</kbd> 播放 / 暂停 <kbd>J</kbd><kbd>K</kbd> 按住打轴，松开结束
-      <span>拖动波形划定区间</span>
+      <span>拖动波形划定区间 · Ctrl / ⌘ + 滚轮缩放</span>
       <div class="space" />
       {{ modes[mode] }} · {{ fonts[meta.fontVariant] }}
     </div>
     <v-dialog
       :model-value="!!modal"
       :retain-focus="!introActive"
-      :persistent="introActive"
+      :scrim="!introActive"
+      persistent
       :class="{ 'tour-dialog': introActive }"
       @update:model-value="dismiss"
-      :max-width="460"
+      :max-width="introActive ? 265 : 460"
     >
       <v-card rounded="xl" class="sheet" :inert="introActive">
         <div class="times">
           <h3>{{ modal }}</h3>
           <div class="space" />
-          <v-btn icon @click="dismiss"><X /></v-btn>
+          <v-btn v-if="!busy && rendering === null" icon @click="dismiss"
+            ><X
+          /></v-btn>
         </div>
         <template v-if="modal === '文件'">
           <v-btn @click="fileAction('open')">打开工程　⌘ / Ctrl O</v-btn>
           <v-btn @click="fileAction('save')">保存　⌘ / Ctrl S</v-btn>
           <v-btn @click="fileAction('as')">另存为　⌘ / Ctrl Shift S</v-btn>
-        </template>
-        <template v-else-if="modal === '添加标题页？'">
-          <p>
-            从片头开始，显示 {{ pageEnd(0) / 1000 }} 秒。稍后可在时间轴调整。
-          </p>
-          <div class="times">
-            <div class="space" />
-            <v-btn @click="modal = ''">跳过</v-btn>
-            <v-btn
-              variant="flat"
-              color="primary"
-              @click="insertPage('title', 0)"
-              >添加标题页</v-btn
-            >
-          </div>
         </template>
         <template v-else-if="modal === '背景'">
           <input
@@ -1689,14 +2016,7 @@ onUnmounted(() => {
           <v-btn @click="insertPage('blank')">空白页</v-btn>
         </template>
         <template v-else-if="modal === '音频质检'">
-          <div v-if="checkingFile" role="status">
-            {{ checkingFile }} · {{ qcProgress }}%<progress
-              style="width: 100%; accent-color: #ffb58d"
-              :value="qcProgress"
-              max="100"
-            />
-          </div>
-          <template v-else-if="reportView">
+          <template v-if="reportView">
             <strong
               v-if="
                 reportView.level === 0 || reportView.failed || reportView.fixed
@@ -1721,6 +2041,13 @@ onUnmounted(() => {
                 </div>
               </div></template
             >
+            <small class="qc-standard"
+              >{{ reportView.standard || "NeroliSubs QC v1" }} · 基于
+              {{ reportView.basis || "ITU-R BS.1770 / EBU R128" }} 测量</small
+            >
+            <v-btn v-if="!busy && !checkingFile" @click="replaceAudio"
+              >更换音源</v-btn
+            >
             <v-btn v-if="reportView.fixed" @click="saveFixed"
               >保存修复副本</v-btn
             >
@@ -1728,6 +2055,17 @@ onUnmounted(() => {
               <summary>
                 {{ reportView.fixed ? "原音频检测详情" : "检测详情" }}
               </summary>
+              <template v-if="reportView.original">
+                <b>已自动处理（原始测量值，未复检）</b>
+                <div
+                  v-for="item in reportView.original.items.filter(
+                    (i) => i.level === 1,
+                  )"
+                  :key="item.label"
+                >
+                  {{ item.label }}　{{ item.value }}
+                </div>
+              </template>
               <div
                 v-for="item in reportView.items.filter((i) => !i.level)"
                 :key="item.label"
@@ -1736,46 +2074,22 @@ onUnmounted(() => {
               </div>
               <small>{{ reportView.format }}</small>
             </details>
-            <template v-if="candidate?.level">
-              <template v-if="confirmRisk">
-                <p>仍有未解决的问题。确定继续使用这份素材吗？</p>
-                <div class="times">
-                  <v-btn @click="confirmRisk = false">返回</v-btn
-                  ><v-btn
-                    variant="flat"
-                    color="primary"
-                    @click="choose(confirmRisk)"
-                    >确认继续</v-btn
-                  >
-                </div>
-              </template>
-              <template v-else>
-                <v-btn v-if="candidate.failed" @click="choose('retry')"
-                  >重试</v-btn
-                >
-                <template v-if="candidate.items.some((i) => i.level === 1)">
-                  <small>使用修复副本打轴，保留原文件。</small>
-                  <v-btn variant="flat" color="primary" @click="choose('fix')"
-                    >自动修复并继续</v-btn
-                  >
-                </template>
-                <div class="times">
-                  <v-btn @click="dismiss">取消导入</v-btn>
-                  <div class="space" />
-                  <v-btn variant="tonal" @click="choose('continue')"
-                    >继续导入</v-btn
-                  >
-                </div>
-              </template></template
-            ></template
-          ></template
-        >
+          </template>
+        </template>
         <template v-else-if="modal === '帮助'">
-          <v-btn variant="tonal" @click="openIntro()">新手教程</v-btn
-          ><v-btn @click="openIntro(true)">完整演示</v-btn>
+          <v-btn variant="tonal" @click="openIntro()"><Play />新手教程</v-btn>
           <v-btn @click="modal = '快捷键'">快捷键</v-btn>
           <v-btn @click="modal = '关于'">关于 NeroliSubs</v-btn>
           <v-btn @click="openGitHub()">GitHub ↗</v-btn>
+          <v-btn
+            v-if="!desktop"
+            class="menu-download"
+            @click="modal = '下载桌面版'"
+            ><MonitorDown />下载桌面版</v-btn
+          >
+          <v-btn v-if="agent.web" @click="modal = '连接 WebMCP'">{{
+            agent.info ? "WebMCP 已开启" : "连接 WebMCP"
+          }}</v-btn>
           <template v-if="desktop">
             <v-btn @click="modal = '连接 MCP / CLI'">连接 MCP / CLI</v-btn>
             <v-btn :loading="checking" @click="check">检查更新</v-btn>
@@ -1789,8 +2103,12 @@ onUnmounted(() => {
             >
           </template>
         </template>
+        <DesktopDownloads v-else-if="!desktop && modal === '下载桌面版'" />
         <AgentPanel
-          v-else-if="desktop && modal === '连接 MCP / CLI'"
+          v-else-if="
+            (desktop && modal === '连接 MCP / CLI') ||
+            (agent.web && modal === '连接 WebMCP')
+          "
           :agent="agent"
         />
         <template v-else-if="modal === '关于'">
@@ -1866,7 +2184,7 @@ onUnmounted(() => {
           <p>拖动字幕块移动整句，拖动两端微调时间。</p>
           <v-btn @click="modal = '帮助'">返回帮助</v-btn>
         </template>
-        <template v-else>
+        <template v-else-if="modal === '导出'">
           <v-btn v-if="!total || rendering !== null" disabled>{{
             rendering !== null
               ? rendering < 0
@@ -1900,6 +2218,17 @@ onUnmounted(() => {
         >
       </v-card></v-dialog
     >
+    <Teleport to="body">
+      <div
+        v-if="nextCueText"
+        class="next-cue"
+        :style="nextCueStyle"
+        aria-live="polite"
+      >
+        <small>下一组</small>
+        <span>{{ nextCueText }}</span>
+      </div>
+    </Teleport>
     <v-snackbar v-model="notice">{{ toast }}</v-snackbar>
     <div class="drop" v-if="over">松开导入文件</div>
   </v-app>

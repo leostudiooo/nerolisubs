@@ -16,9 +16,10 @@ try {
     });
   });
   async function check() {
-    await page.getByRole("button", { name: "开唱时按住 J" }).click();
+    await page.getByRole("button", { name: "J / K 交替打轴" }).click();
     const frame = page.frameLocator(".preview iframe");
     await frame.locator(".lyric-zh").nth(1).waitFor();
+    await page.getByRole("button", { name: "暂停演示" }).click();
     await page.waitForFunction(() =>
       document
         .querySelector(".preview iframe")

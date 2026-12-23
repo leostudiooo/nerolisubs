@@ -1,3 +1,4 @@
+import { unpackProject } from "./src/archive.js";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -26,22 +27,23 @@ try {
   await page.goto(process.env.NEROLI_URL ?? "http://127.0.0.1:5178", {
     waitUntil: "networkidle",
   });
-  await page.getByRole("button", { name: "开唱时按住 J" }).click();
+  await page.getByRole("button", { name: "J / K 交替打轴" }).click();
   const slide = page.frameLocator(".preview iframe");
   await slide.locator(".lyric-couple").nth(1).waitFor();
   assert.equal(await slide.locator(".lyric-en").count(), 2);
   assert.equal(await slide.locator(".lyric-zh").count(), 2);
   assert.equal(await page.locator(".clip.ghost").count(), 1);
-  await page.locator(".tour-steps button").first().click();
+  await page.getByRole("button", { name: "开始打轴" }).click();
   await page.locator(".preview").waitFor({ state: "detached" });
   const file = page.locator("input[type=file]");
   await file.setInputFiles(dir + "/sample.wav");
-  await page.getByText("继续导入", { exact: true }).click({ timeout: 20000 });
-  await page.getByText("确认继续", { exact: true }).click();
+  await page.locator('.qc[title="音频质检"]').waitFor();
   await page.waitForFunction(() =>
     document.querySelector("em")?.innerText.includes("08.000"),
   );
-  await page.getByText("添加标题页", { exact: true }).click();
+  await page.locator("nav button").nth(1).click();
+  await page.locator('[title="添加字幕"]').click();
+  await page.getByText("标题页", { exact: true }).click();
   await page.waitForFunction(
     () => document.activeElement.placeholder === "中文标题",
   );
@@ -53,9 +55,8 @@ try {
   await page.locator('[title="删除字幕"]').click();
   await page.locator("nav button").first().click();
   await file.setInputFiles(dir + "/sample.wav");
-  await page.getByText("继续导入", { exact: true }).click({ timeout: 20000 });
-  await page.getByText("确认继续", { exact: true }).click();
-  await page.getByText("跳过", { exact: true }).click();
+  await page.locator('.qc[title="音频质检"]').waitFor();
+  await page.locator(".qc").waitFor();
   await page.locator(".draft").fill("第一句\n第二句\n第三句");
 
   const draft = page.locator(".draft");
@@ -120,9 +121,9 @@ try {
   await page.getByText("完成", { exact: true }).click();
   await page.getByText("导出", { exact: true }).click();
   const promise = page.waitForEvent("download");
-  await page.getByText("工程 JSON").click();
-  await (await promise).saveAs(dir + "/sample.json");
-  let data = JSON.parse(fs.readFileSync(dir + "/sample.json"));
+  await page.getByText("NeroliSubs 工程").click();
+  await (await promise).saveAs(dir + "/sample.nsubs");
+  const data = unpackProject(fs.readFileSync(dir + "/sample.nsubs"));
   assert.equal(data.slides[0].end, data.slides[1].start);
   assert.equal(data.slides[2].end - data.slides[2].start, 2);
   await file.setInputFiles({
@@ -133,12 +134,15 @@ try {
   await page.waitForFunction(
     () => document.querySelectorAll(".clip").length === 2,
   );
+  await page.locator(".clip").first().click();
   assert.equal(
     await page.locator(".times input").nth(1).inputValue(),
     "00:00:05.000",
   );
 
+  await page.keyboard.press("Escape");
   await page.locator("nav button").first().click();
+  await page.locator('[title="编辑文稿"]').click();
   await draft.fill("一\n二\n三");
   await draft.evaluate((el) => {
     el.setSelectionRange(0, 3);
@@ -146,11 +150,14 @@ try {
   });
   await page.keyboard.press("Meta+g");
   await page.keyboard.press("Escape");
+  const start = await page.locator("footer code").innerText();
   await page.keyboard.down("j");
-  await page.waitForFunction(
-    () =>
-      document.querySelector("code").innerText.slice(0, 12) >= "00:00:00.250",
-  );
+  await page.waitForFunction((initial) => {
+    const ms = (value) => Number(value.slice(6, 12));
+    return (
+      ms(document.querySelector("footer code").innerText) >= ms(initial) + 0.25
+    );
+  }, start);
   await page.keyboard.up("j");
   await page.keyboard.press("Space");
   assert.equal(await items.count(), 1);
@@ -176,8 +183,8 @@ try {
       ),
     },
   ]);
-  await page.getByText("继续导入", { exact: true }).click({ timeout: 20000 });
-  await page.getByText("确认继续", { exact: true }).click();
+  await page.locator('.qc[title="音频质检"]').waitFor();
+  await page.locator(".clip").first().click();
   await page.getByPlaceholder("中文标题").waitFor();
   assert.equal(
     await page.getByPlaceholder("中文标题").inputValue(),
@@ -185,6 +192,7 @@ try {
   );
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   await page.locator('[title="删除字幕"]').click();
+  await page.locator("nav button").nth(1).click();
   await page.locator('[title="添加字幕"]').click();
   await page.getByText("空白页", { exact: true }).click();
   await page.locator(".clip").filter({ hasText: "空白页" }).waitFor();

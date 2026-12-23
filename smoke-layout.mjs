@@ -38,6 +38,12 @@ try {
     "wav",
     "-",
   ]);
+  // FFmpeg cannot seek back to finalize RIFF sizes when writing to stdout.
+  const dataOffset = wav.indexOf("data") + 4;
+  assert.ok(dataOffset > 4);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.writeUInt32LE(wav.length - dataOffset - 4, dataOffset);
+
   await p.locator("input[type=file]").setInputFiles([
     { name: "song.wav", mimeType: "audio/wav", buffer: wav },
     {
@@ -48,8 +54,7 @@ try {
       ),
     },
   ]);
-  await p.getByText("继续导入", { exact: true }).click();
-  await p.getByText("确认继续", { exact: true }).click();
+  await p.locator('.qc[title="音频质检"]').waitFor();
   for (const [width, height, source] of [
     [1080, 1920, 1080],
     [1920, 1080, 1920],
