@@ -31,6 +31,11 @@ try {
     await p.getByTitle("帮助").click();
     await p.getByText("新手教程", { exact: true }).waitFor();
     if (desktop) {
+      assert.equal(await p.getByText("下载桌面版", { exact: true }).count(), 0);
+      assert.equal(
+        await p.getByText("连接 WebMCP", { exact: true }).count(),
+        0,
+      );
       await p.getByText("获取 1.3.0", { exact: false }).click();
       assert.equal(
         await p.evaluate(() => window.opened),

@@ -1,8 +1,9 @@
-mod project;
 mod agent;
+mod project;
 mod render;
 use std::{
     env,
+    path::PathBuf,
     process::{Command, ExitCode},
 };
 
@@ -23,7 +24,7 @@ fn run_cli(args: Vec<std::ffi::OsString>) -> std::io::Result<ExitCode> {
     }
 }
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[tauri::command]
 fn font_cache(
@@ -82,45 +83,71 @@ fn open_github(path: String) -> Result<(), String> {
     let mut cmd = Command::new("xdg-open");
     cmd.arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
-fn main() -> ExitCode {
-    let mut args: Vec<_> = env::args_os().skip(1).collect();
-    if let Some(first) = args.first() {
-        let arg = first.to_string_lossy();
-        if !arg.starts_with("-psn_") && arg != "-NSDocumentRevisionsDebugMode" {
-            if arg == "--headless" {
-                args.remove(0);
-            }
-            if args.first().is_some_and(|x| x == "--version") {
-                let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
-                println!("nerolisubs {}", context.package_info().version);
-                return ExitCode::SUCCESS;
-            }
-            if args.first().is_some_and(|x| {
-                ["render", "preview", "qc", "fix"]
-                    .iter()
-                    .any(|name| x == *name)
-            }) && !args.iter().any(|x| x == "--help")
-            {
-                return match render::plan(&args) {
-                    Ok(job) => launch(Some(job)),
-                    Err(error) => {
-                        eprintln!("{error}");
-                        ExitCode::FAILURE
-                    }
-                };
-            }
-            return run_cli(args).unwrap_or_else(|error| {
-                eprintln!("无法启动命令行工具 {error}");
-                ExitCode::FAILURE
-            });
-        }
-    }
-    launch(None)
+fn project_arg(arg: &std::ffi::OsStr) -> Option<PathBuf> {
+    let path = PathBuf::from(arg);
+    (project::accepts(&path) && path.is_file()).then_some(path)
 }
 
-fn launch(job: Option<render::Job>) -> ExitCode {
-    let mut context = tauri::generate_context!();
-    let mut builder = tauri::Builder::default().manage(project::Document::default()).manage(agent::Channel::default());
+fn tauri_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
+fn main() -> ExitCode {
+    let mut args: Vec<_> = env::args_os().skip(1).collect();
+    while let Some(first) = args.first() {
+        let arg = first.to_string_lossy();
+        if arg.starts_with("-psn_") {
+            args.remove(0);
+            continue;
+        }
+        if arg == "-NSDocumentRevisionsDebugMode" {
+            args.remove(0);
+            if args.first().is_some_and(|x| x == "YES" || x == "NO") {
+                args.remove(0);
+            }
+            continue;
+        }
+        if let Some(path) = project_arg(first) {
+            return launch(None, Some(path));
+        }
+        break;
+    }
+    if let Some(first) = args.first() {
+        let arg = first.to_string_lossy();
+        if arg == "--headless" {
+            args.remove(0);
+        }
+        if args.first().is_some_and(|x| x == "--version") {
+            println!("nerolisubs {}", tauri_context().package_info().version);
+            return ExitCode::SUCCESS;
+        }
+        if args.first().is_some_and(|x| {
+            ["render", "preview", "qc", "fix"]
+                .iter()
+                .any(|name| x == *name)
+        }) && !args.iter().any(|x| x == "--help")
+        {
+            return match render::plan(&args) {
+                Ok(job) => launch(Some(job), None),
+                Err(error) => {
+                    eprintln!("{error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        return run_cli(args).unwrap_or_else(|error| {
+            eprintln!("无法启动命令行工具 {error}");
+            ExitCode::FAILURE
+        });
+    }
+    launch(None, None)
+}
+
+fn launch(job: Option<render::Job>, external: Option<PathBuf>) -> ExitCode {
+    let mut context = tauri_context();
+    let mut builder = tauri::Builder::default()
+        .manage(project::Document::with_external(external))
+        .manage(agent::Channel::default());
     if let Some(job) = job {
         context.config_mut().app.windows[0].create = false;
         builder = builder.manage(job).setup(|app| {
@@ -138,6 +165,7 @@ fn launch(job: Option<render::Job>) -> ExitCode {
     builder
         .invoke_handler(tauri::generate_handler![
             project::open_project,
+            project::external_project,
             project::accept_project,
             project::save_project,
             font_cache,
@@ -153,7 +181,31 @@ fn launch(job: Option<render::Job>) -> ExitCode {
             render::preview_warning,
             render::render_error
         ])
-        .run(context)
-        .expect("failed to start gala timing");
+        .build(context)
+        .expect("failed to build gala timing")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                let doc = app_handle.state::<project::Document>();
+                let mut opened = false;
+                for url in urls {
+                    if let Ok(path) = url.to_file_path() {
+                        if project::accepts(&path) {
+                            doc.queue_external(path);
+                            opened = true;
+                        }
+                    }
+                }
+                if opened {
+                    if let Some(window) = app_handle.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                    let _ = app_handle.emit("neroli-open-project", ());
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app_handle, event);
+        });
     ExitCode::SUCCESS
 }

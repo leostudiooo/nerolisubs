@@ -1,4 +1,9 @@
-use std::{io::Write, path::PathBuf, sync::Mutex};
+use std::{
+    ffi::OsStr,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 use tauri::{
     ipc::{InvokeBody, Request, Response},
     State,
@@ -7,22 +12,54 @@ use tauri::{
 pub struct Document {
     current: Mutex<Option<PathBuf>>,
     pending: Mutex<Option<PathBuf>>,
+    external: Mutex<Option<PathBuf>>,
+}
+impl Document {
+    pub fn with_external(path: Option<PathBuf>) -> Self {
+        let doc = Self::default();
+        if let Some(path) = path {
+            doc.queue_external(path);
+        }
+        doc
+    }
+    pub fn queue_external(&self, path: PathBuf) {
+        if accepts(&path) {
+            *self.external.lock().unwrap() = Some(path);
+        }
+    }
+}
+pub fn accepts(path: &Path) -> bool {
+    path.extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("nsubs") || ext.eq_ignore_ascii_case("json"))
 }
 fn dialog() -> rfd::AsyncFileDialog {
     rfd::AsyncFileDialog::new().add_filter("NeroliSubs", &["nsubs"])
+}
+fn load(doc: &Document, path: PathBuf) -> Result<Vec<u8>, String> {
+    if !accepts(&path) {
+        return Err("需要 .nsubs 或 JSON 工程".into());
+    }
+    let data = std::fs::read(&path).map_err(|e| e.to_string())?;
+    if data.is_empty() {
+        return Err("工程为空".into());
+    }
+    *doc.pending.lock().unwrap() = Some(path);
+    Ok(data)
 }
 #[tauri::command]
 pub async fn open_project(doc: State<'_, Document>) -> Result<Response, String> {
     let Some(handle) = dialog().add_filter("JSON", &["json"]).pick_file().await else {
         return Ok(Response::new(Vec::<u8>::new()));
     };
-    let path = handle.path();
-    let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    if data.is_empty() {
-        return Err("工程为空".into());
-    }
-    *doc.pending.lock().unwrap() = Some(path.to_owned());
-    Ok(Response::new(data))
+    load(&doc, handle.path().to_owned()).map(Response::new)
+}
+#[tauri::command]
+pub fn external_project(doc: State<'_, Document>) -> Result<Response, String> {
+    let Some(path) = doc.external.lock().unwrap().take() else {
+        return Ok(Response::new(Vec::<u8>::new()));
+    };
+    load(&doc, path).map(Response::new)
 }
 #[tauri::command]
 pub fn accept_project(doc: State<'_, Document>) -> Result<(), String> {
@@ -64,4 +101,27 @@ pub async fn save_project(doc: State<'_, Document>, request: Request<'_>) -> Res
     tmp.persist(&path).map_err(|e| e.to_string())?;
     *doc.current.lock().unwrap() = Some(path);
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accepts;
+    use std::path::Path;
+    #[test]
+    fn recognizes_project_extensions_case_insensitively() {
+        assert!(accepts(Path::new("show.nsubs")));
+        assert!(accepts(Path::new("show.NSUBS")));
+        assert!(accepts(Path::new("show.json")));
+        assert!(!accepts(Path::new("show.srt")));
+    }
+    #[test]
+    fn queues_and_loads_external_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("show.nsubs");
+        std::fs::write(&path, b"project").unwrap();
+        let doc = super::Document::with_external(Some(path.clone()));
+        let queued = doc.external.lock().unwrap().take().unwrap();
+        assert_eq!(super::load(&doc, queued).unwrap(), b"project");
+        assert_eq!(doc.pending.lock().unwrap().as_deref(), Some(path.as_path()));
+    }
 }

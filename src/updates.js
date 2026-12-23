@@ -1,5 +1,5 @@
 import { ref, onMounted } from "vue";
-import { repo, updateFor } from "./release.js";
+import { repo, updateFor, latestRelease } from "./release.js";
 export function useUpdates() {
   const native = window.__TAURI_INTERNALS__;
   const desktop = !!native;
@@ -12,20 +12,13 @@ export function useUpdates() {
     checking.value = true;
     try {
       current.value ??= await native.invoke("desktop_info");
-      const response = await fetch(
-        "https://api.github.com/repos/leostudiooo/nerolisubs/releases/latest",
-        {
-          signal: AbortSignal.timeout(9000),
-          cache: "no-cache",
-          referrerPolicy: "no-referrer",
-        },
-      );
-      if (response.status === 404) {
+      const release = await latestRelease();
+      if (!release) {
+        update.value = null;
         status.value = "暂无正式版";
         return;
       }
-      if (!response.ok) throw Error();
-      update.value = updateFor(current.value, await response.json());
+      update.value = updateFor(current.value, release);
       status.value = update.value
         ? "发现新版本 " + update.value.version
         : "已是最新版本";
