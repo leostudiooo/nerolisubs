@@ -16,10 +16,11 @@ if (process.platform === "win32" && process.arch === "arm64") {
     configFile: false,
     root: cwd,
     publicDir: false,
+    ssr: { noExternal: true },
     build: {
       ssr: cwd + "cli/nerolisubs.mjs",
       write: false,
-      rollupOptions: { output: { format: "cjs" } },
+      rollupOptions: { output: { format: "cjs", inlineDynamicImports: true } },
     },
   });
   const main = cwd + "src-tauri/binaries/cli.cjs";

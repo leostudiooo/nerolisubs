@@ -107,3 +107,16 @@ inspect 省略媒体字节。编辑 changes.json 后用 edit 合并，slides 整
 src/domain 中的 execute 接收 {cues,editor,meta} 和操作数组。命令行 edit --ops 也支持 draft、joinDraft、splitDraft、timeDraft 和批内 undo / redo。操作时间使用毫秒，工程 JSON 中 slides 使用秒。
 
 桌面适配器可从 Vue 根组件调用 readProject() 读取当前未保存内容及 id、revision。editProject({id,revision,operations}) 在同一事件循环内校验并提交，整批写入一条撤销记录。STALE_PROJECT 时须重新读取并核对目标，PROJECT_BUSY 时稍后重试。版本只在当前打开的会话有效。文件模式 CLI 不连接 GUI，MCP 传输层尚未接入。
+
+### 桌面协作
+
+在「帮助 → 连接 MCP / CLI」开启本机连接，复制提示词给同一台电脑上的 Agent。每次开启会生成新的临时目录。连接期间同一系统用户的进程可以读写当前窗口，关闭后连接失效。请求和响应通过该目录短暂传递，正常读取后删除。无需网络端口。
+
+用桌面可执行文件运行以下命令，SESSION 替换成面板配置里的目录。
+
+    nerolisubs mcp "SESSION"
+    nerolisubs live "SESSION"
+    nerolisubs live "SESSION" project
+    nerolisubs live "SESSION" cues '{"limit":10}'
+
+第一条由 MCP 客户端通过 stdio 启动。第二条输出工具参数。project、cues、draft、quality 和 frame 读取当前工程，plan 预演，apply 提交。编辑参数为 id、revision 和 operations，索引从 0 开始，时间为毫秒。批内 undo 和 redo 只作用于本批。遇到 STALE_PROJECT 或超时，重新读取并核对目标。整个提交可在桌面端一次撤销。磁盘工程的打包和导出使用原有 CLI 文件命令。

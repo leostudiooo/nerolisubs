@@ -26,7 +26,7 @@ export function liveProject({
       ),
     };
   }
-  function apply({ id: expected, revision: base, operations }) {
+  function apply({ id: expected, revision: base, operations }, preview = false) {
     if (writing || busy())
       throw Object.assign(Error("工程正在编辑，请稍后重试"), {
         code: "PROJECT_BUSY",
@@ -41,6 +41,7 @@ export function liveProject({
       JSON.parse(JSON.stringify(operations)),
       options(),
     );
+    if (preview) return result;
     writing = true;
     try {
       commit(result);

@@ -26,6 +26,8 @@ import {
   GripVertical,
   X,
 } from "lucide-vue-next";
+import AgentPanel from "./AgentPanel.vue";
+import { useAgent } from "./agent.js";
 import Intro from "./Intro.vue";
 import { useUiFont } from "./ui-font";
 const unifiedUi = useUiFont();
@@ -484,7 +486,7 @@ const session = liveProject({
     Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
   read: currentState,
   busy: () =>
-    !!(busy.value || pending.value || introActive.value || fileBusy.value),
+    !!(checkingFile.value || rendering.value || busy.value || pending.value || introActive.value || fileBusy.value),
   options: () => ({ duration: total.value, allowEmpty: true }),
   commit(result) {
     save();
@@ -495,6 +497,11 @@ const session = liveProject({
     timelineFocus();
   },
 });
+const agent = useAgent(session, currentState, () => ({
+  duration: total.value, playhead: now.value, playing: playing.value,
+  selection: { view: view.value, indices: [...chosen.value], cue: cues.value.indexOf(selected.value) },
+  quality: quality.value,
+}));
 defineExpose({ readProject: session.snapshot, editProject: session.apply });
 function save() {
   checkpoint(past.value, future.value, currentState());
@@ -1738,6 +1745,7 @@ onUnmounted(() => {
           <v-btn @click="modal = '关于'">关于 NeroliSubs</v-btn>
           <v-btn @click="openGitHub()">GitHub ↗</v-btn>
           <template v-if="desktop">
+            <v-btn @click="modal = '连接 MCP / CLI'">连接 MCP / CLI</v-btn>
             <v-btn :loading="checking" @click="check">检查更新</v-btn>
             <small v-if="status" role="status">{{ status }}</small>
             <v-btn
@@ -1749,6 +1757,7 @@ onUnmounted(() => {
             >
           </template>
         </template>
+        <AgentPanel v-else-if="desktop && modal === '连接 MCP / CLI'" :agent="agent" />
         <template v-else-if="modal === '关于'">
           <h3>
             NeroliSubs {{ current?.version || (desktop ? "桌面版" : "Web") }}

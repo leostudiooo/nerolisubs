@@ -139,6 +139,8 @@ export const schema = {
   examples: [example],
 };
 const commands = {
+  mcp: ["mcp <session-directory>", "通过 stdio 连接桌面版，目录从帮助 → 连接 MCP / CLI 获取"],
+  live: ["live <session-directory> <tool> [JSON]", "省略工具名列出参数，先用 project 读取当前版本"],
   init: [
     "init OUT.json [--audio FILE] [--draft FILE.txt] [--background PHOTO]",
     "新建工程，媒体自动内嵌",

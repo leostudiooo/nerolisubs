@@ -7,7 +7,8 @@ import layouts from "../src/layouts.json" with { type: "json" };
 import { help, schema, example, print } from "./help.mjs";
 import { checkTimeline } from "../src/core.js";
 import { projectCommand } from "./project.mjs";
-function main() {
+import { agentCommand } from "./agent.mjs";
+async function main() {
   const options = Object.fromEntries(
     [
       "source",
@@ -44,6 +45,8 @@ function main() {
   });
   if (v.help || !command || command === "help")
     return help(command === "help" ? file : command, v.json);
+  if (command === "mcp" || command === "live")
+    return agentCommand(command,file,out,rest);
   if (command === "schema" || command === "example") {
     if (file)
       throw Error("请用 > 重定向输出，例如 nerolisubs example > song.json");
@@ -137,13 +140,11 @@ function main() {
     { flag: "wx" },
   );
 }
-try {
-  main();
-} catch (error) {
+main().catch((error) => {
   console.error(
     process.argv.includes("--json")
       ? JSON.stringify({ error: error.message, help: "nerolisubs help --json" })
       : error.message,
   );
   process.exitCode = 1;
-}
+});
