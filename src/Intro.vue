@@ -9,235 +9,79 @@ import {
 } from "lucide-vue-next";
 const emit = defineEmits(["close", "time"]);
 const props = defineProps({ full: Boolean });
-const allSteps = [
-  [
-    "welcome",
-    "制作你的第一首侧屏歌词",
-    "跟着《末班车》走一遍，从导入音频、双语打轴到导出视频。",
-    null,
-    0,
-    0,
-    4800,
-  ],
-  [
-    "import",
-    "拖入歌曲",
-    "也可以一起导入 SRT、VTT、ASS、SSA、LRC 或项目 JSON。已有时间的字幕会直接上轴。",
-    'header [aria-label="导入"]',
-  ],
-  [
-    "prompt",
-    "给前奏加一页标题",
-    "导入音频时选择「添加标题页」。没有前奏也可以跳过。",
-    ".sheet",
-    0,
-    0,
-    3800,
-    "添加标题页？",
-  ],
-  [
-    "title",
-    "编辑标题页",
-    "选中标题块，填写曲名、剧目和卡司。拖动右端，让标题停在第一句开始前。",
-    ".inspector",
-    900,
-  ],
-  [
-    "settings",
-    "选择语言与字形",
-    "按原文和译文的顺序配对，指定中日韩字形。LRC 只有起点，可设单句最长秒数。界面字体也可在这里切换。",
-    ".sheet",
-    1200,
-    0,
-    6500,
-    "项目设置",
-  ],
-  [
-    "paste",
-    "粘贴或拖入 TXT",
-    "单语每行一句。双语按设置的顺序交替写原文和译文，按 Esc 完成编辑。",
-    ".draft",
-    1600,
-  ],
-  [
-    "select",
-    "选择要同屏的歌词",
-    "按住 Shift 点选连续多句，预览会跟随选区。点回时间轴，预览就跟随播放头。",
-    ".items",
-    2300,
-  ],
-  [
-    "group",
-    "把两句合成一组",
-    "按 Ctrl / ⌘ + G 分组。加按 Shift 可以拆组。文稿和字幕列表都支持这个操作。",
-    ".items .current",
-    2900,
-  ],
-  [
-    "play",
-    "听准第一句",
-    "空格播放或暂停，方向键左右移动 0.1 秒，加 Shift 移动 1 秒。可调慢播放速度，放大时间轴。",
-    "footer",
-    3000,
-    4100,
-  ],
-  [
-    "j",
-    "开唱时按住 J",
-    "保持按住，两句双语一起上屏。预览旁会提示下一组。",
-    ".track",
-    4100,
-    7300,
-    3200,
-  ],
-  [
-    "k",
-    "按住 J，再按 K",
-    "按下 K 的瞬间切到下一句。现在松开 J，继续按住 K。",
-    ".track",
-    7300,
-    9500,
-    3200,
-  ],
-  [
-    "gap",
-    "松开 K，留出间奏",
-    "松开最后一个键，字幕结束。下一句开始时再按 J 或 K。",
-    ".track",
-    9500,
-    10800,
-    3200,
-  ],
-  [
-    "drag",
-    "在波形上拖出一句",
-    "从起唱处拖到收尾，也可以把文稿中的一句直接拖到时间轴。",
-    ".track",
-    10800,
-    13100,
-    3600,
-  ],
-  [
-    "trim",
-    "微调时间",
-    "拖动字幕块移动整句，拖动两端修正起止。用顶栏的撤销、重做回退或恢复。",
-    ".clip:nth-child(4)",
-    11900,
-  ],
-  [
-    "edit",
-    "精确修改字幕",
-    "点选字幕，输入起止时间、修改歌词，或用加号补一组双语。垃圾桶会删除这条字幕。",
-    ".inspector",
-    11900,
-  ],
-  [
-    "add",
-    "补上缺少的页面",
-    "在「字幕」页点加号，插入普通字幕、标题页或空白页。",
-    ".sheet",
-    11900,
-    0,
-    3800,
-    "新增",
-  ],
-  [
-    "resize",
-    "调整工作区",
-    "拖动分隔线调整文稿宽度和时间轴高度，给预览留出合适的空间。",
-    ".timeline-resizer",
-    5700,
-  ],
-  [
-    "portrait",
-    "焦廷标馆 · 竖屏",
-    "顶栏切换画面版式。默认竖屏 1080 × 1920，预览和 MP4 共用排版。",
-    ".layout-bar",
-    5700,
-  ],
-  [
-    "landscape",
-    "演奏厅 · 横屏",
-    "普通横屏输出 1920 × 1080。先在预览里检查双语换行和留白。",
-    ".layout-bar",
-    5700,
-  ],
-  [
-    "led",
-    "按需开启 LED 拉伸",
-    "演奏厅大屏会把输入拉宽。开启后按 3200 × 1520 排版，再压入 1920 × 1080 视频。",
-    ".layout-bar .v-switch",
-    5700,
-  ],
-  [
-    "export",
-    "保存项目或导出视频",
-    "JSON 保留版式和分组，也可导出 SRT、VTT、LRC。字体加载时能继续编辑，MP4 会等字体就绪。",
-    ".sheet",
-    5700,
-    0,
-    6500,
-    "导出",
-  ],
-  [
-    "help",
-    "随时回来练习",
-    "在帮助中重播教程、查看快捷键、关于和 GitHub。桌面版启动时自动检查更新。",
-    'header [title="帮助"]',
-    5700,
-  ],
-].map(
-  ([
-    id,
-    title,
-    detail,
-    target,
-    start = 0,
-    end = 0,
-    duration = 5000,
-    dialog,
-  ]) => ({
-    id,
-    title,
-    detail,
-    target,
-    start,
-    end: end || start,
-    duration,
-    dialog,
-    layout: ["landscape", "led"].includes(id)
-      ? id
-      : ["export", "help"].includes(id)
-        ? "led"
-        : "portrait",
-  }),
-);
-const steps = props.full
-  ? allSteps
-  : allSteps
-      .filter((s) => ["welcome", "group", "j", "k", "export"].includes(s.id))
-      .map((s) => ({
-        ...s,
-        ...({
-          welcome: {
-            title: "拖入音频，开始打轴",
-            detail:
-              "前奏可以加标题页。已有字幕就一起拖入，或在文稿里粘贴歌词。",
-          },
-          group: {
-            detail:
-              "双语按原文、译文交替粘贴。Shift 点选多句，按 Ctrl / ⌘ + G 同屏。",
-          },
-          k: {
-            detail:
-              "按下 K 时换句，再松开 J。间奏松开所有键。也可以在波形上拖出一句。",
-          },
-          export: {
-            layout: "portrait",
-            detail: "顶栏选择横屏或竖屏，导出 MP4。保存 JSON，下次继续编辑。",
-          },
-        }[s.id] || {}),
-      }));
+const steps = [
+  {
+    id: "welcome",
+    title: "拖入音频，开始打轴",
+    detail:
+      "导入时可以加标题页。已有字幕就一起拖入。帮助里能查快捷键、重播教程或打开 GitHub。",
+    duration: 4200,
+  },
+  ...(props.full
+    ? [
+        {
+          id: "settings",
+          title: "先选歌词语言",
+          detail:
+            "设置里可以选双语顺序、中日韩字形和界面字体，也能限制 LRC 单句时长。",
+          target: 'header [title="语言与设置"]',
+          start: 900,
+          duration: 4200,
+        },
+      ]
+    : []),
+  {
+    id: "group",
+    title: "把两句歌词放在同一屏",
+    detail:
+      "交替粘贴原文和译文。Shift 点选多句，按 Ctrl / ⌘ + G 分组，加 Shift 拆组。",
+    target: ".items .current",
+    start: 2900,
+    duration: 4400,
+  },
+  {
+    id: "j",
+    title: "开唱时按住 J",
+    detail: "这一组上屏，预览旁会提示下一组。",
+    target: ".track",
+    start: 4100,
+    end: 7300,
+    duration: 3200,
+  },
+  {
+    id: "k",
+    title: "按住 J，再按 K",
+    detail: "按下 K 就换句，再松开 J。间奏松开所有键。也可以在波形上拖出一句。",
+    target: ".track",
+    start: 7300,
+    end: 9500,
+    duration: 3900,
+  },
+  ...(props.full
+    ? [
+        {
+          id: "landscape",
+          title: "选好侧屏版式",
+          detail:
+            "焦廷标馆用竖屏，演奏厅用横屏。需要补偿大屏拉伸时，打开 LED 拉伸。",
+          target: ".layout-bar",
+          layout: "landscape",
+          start: 5700,
+          duration: 3900,
+        },
+      ]
+    : []),
+  {
+    id: "export",
+    title: "保存项目或导出视频",
+    detail:
+      "顶栏切换横竖屏。导出菜单里有 MP4、项目 JSON 和 SRT、VTT、LRC 字幕。",
+    target: 'header [aria-label="导出"]',
+    start: 5700,
+    layout: props.full ? "landscape" : "portrait",
+    duration: 4000,
+  },
+].map((step) => ({ start: 0, ...step, end: step.end ?? step.start ?? 0 }));
 const index = ref(0),
   current = computed(() => steps[index.value]),
   elapsed = ref(0);
@@ -401,7 +245,7 @@ onUnmounted(() => {
         :style="place"
       >
         <div class="topline">
-          NeroliSubs · 新手教程
+          NeroliSubs · {{ props.full ? "完整演示" : "新手教程" }}
           <div class="space" />
           {{ index + 1 }} / {{ steps.length }}
           <v-btn size="small" variant="text" @click="emit('close')"
