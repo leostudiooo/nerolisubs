@@ -78,7 +78,9 @@ const input = ref(),
 const introKey = "nerolisubs.intro.v1";
 const introActive = ref(false);
 let introBackup;
-function openIntro() {
+const fullTour = ref(false);
+function openIntro(full = false) {
+  fullTour.value = full;
   finish();
   audio.pause();
   modal.value = "";
@@ -711,6 +713,7 @@ async function loadAudio(file) {
   const url = URL.createObjectURL(file),
     old = audio.src;
   mediaFile = file;
+  checkAudio(file);
   audio.src = url;
   audio.load();
   if (old) URL.revokeObjectURL(old);
@@ -788,6 +791,25 @@ async function files(list) {
   }
 }
 let mediaFile;
+const quality = ref(null);
+let job;
+async function checkAudio(file) {
+  job?.abort();
+  const request = (job = new AbortController());
+  quality.value = { status: "质检中…" };
+  try {
+    const { inspect } = await import("./quality");
+    if (request.signal.aborted) return;
+    const report = await inspect(file, request.signal);
+    if (!request.signal.aborted) quality.value = report;
+  } catch (error) {
+    if (request.signal.aborted) return;
+    console.error(error);
+    quality.value = { status: "质检失败", failed: true };
+  }
+}
+onUnmounted(() => job?.abort());
+
 const rendering = ref(null);
 import { layouts } from "./stage";
 const target = computed(() =>
@@ -973,6 +995,16 @@ onUnmounted(() => {
     </div>
     <header :inert="introActive">
       <img src="../mark.svg" width="32" /><strong>NeroliSubs</strong>
+      <v-btn
+        v-if="quality && !introActive"
+        class="qc"
+        size="small"
+        variant="tonal"
+        :color="quality.failed || quality.count ? 'primary' : undefined"
+        title="音频质检"
+        @click="modal = '音频质检'"
+        >{{ quality.status }}</v-btn
+      >
       <span class="filename">{{ name || "未命名项目" }}</span>
       <div class="space" />
       <div class="layout-bar">
@@ -1317,7 +1349,12 @@ onUnmounted(() => {
       @select="selected = $event"
       @drop-line="add"
     />
-    <Intro v-if="introActive" @time="introTime" @close="closeIntro" />
+    <Intro
+      :full="fullTour"
+      v-if="introActive"
+      @time="introTime"
+      @close="closeIntro"
+    />
     <div class="hints">
       <kbd>Space</kbd> 播放 / 暂停 <kbd>J</kbd><kbd>K</kbd> 按住打轴，松开结束
       <span>拖动波形划定区间</span>
@@ -1364,8 +1401,26 @@ onUnmounted(() => {
           <v-btn @click="insertPage('title')">标题页</v-btn>
           <v-btn @click="insertPage('blank')">空白页</v-btn>
         </template>
+        <template v-else-if="modal === '音频质检'">
+          <strong>{{ quality.status }}</strong>
+          <v-btn v-if="quality.failed" @click="checkAudio(mediaFile)"
+            >重新检查</v-btn
+          >
+          <div
+            v-for="item in quality.items"
+            :key="item.label"
+            :style="{ color: item.warn ? '#ffb58d' : undefined }"
+          >
+            {{ item.warn ? "⚠ " : "" }}{{ item.label }}　{{ item.value }}
+          </div>
+          <small v-if="quality.format"
+            >{{ quality.format }}<br />成片建议 AAC-LC 双声道，至少 192 kbps，48
+            kHz。</small
+          >
+        </template>
         <template v-else-if="modal === '帮助'">
-          <v-btn variant="tonal" @click="openIntro">新手教程</v-btn>
+          <v-btn variant="tonal" @click="openIntro()">新手教程</v-btn
+          ><v-btn @click="openIntro(true)">完整演示</v-btn>
           <v-btn @click="modal = '快捷键'">快捷键</v-btn>
           <v-btn @click="modal = '关于'">关于 NeroliSubs</v-btn>
           <v-btn @click="openGitHub()">GitHub ↗</v-btn>

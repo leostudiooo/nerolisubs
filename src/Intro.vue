@@ -8,7 +8,8 @@ import {
   ChevronRight,
 } from "lucide-vue-next";
 const emit = defineEmits(["close", "time"]);
-const steps = [
+const props = defineProps({ full: Boolean });
+const allSteps = [
   [
     "welcome",
     "制作你的第一首侧屏歌词",
@@ -211,6 +212,32 @@ const steps = [
         : "portrait",
   }),
 );
+const steps = props.full
+  ? allSteps
+  : allSteps
+      .filter((s) => ["welcome", "group", "j", "k", "export"].includes(s.id))
+      .map((s) => ({
+        ...s,
+        ...({
+          welcome: {
+            title: "拖入音频，开始打轴",
+            detail:
+              "前奏可以加标题页。已有字幕就一起拖入，或在文稿里粘贴歌词。",
+          },
+          group: {
+            detail:
+              "双语按原文、译文交替粘贴。Shift 点选多句，按 Ctrl / ⌘ + G 同屏。",
+          },
+          k: {
+            detail:
+              "按下 K 时换句，再松开 J。间奏松开所有键。也可以在波形上拖出一句。",
+          },
+          export: {
+            layout: "portrait",
+            detail: "顶栏选择横屏或竖屏，导出 MP4。保存 JSON，下次继续编辑。",
+          },
+        }[s.id] || {}),
+      }));
 const index = ref(0),
   current = computed(() => steps[index.value]),
   elapsed = ref(0);

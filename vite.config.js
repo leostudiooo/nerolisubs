@@ -1,9 +1,26 @@
+import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import { fileURLToPath } from "node:url";
+const engine = () =>
+  gzipSync(
+    readFileSync(fileURLToPath(import.meta.resolve("@ffmpeg/core/wasm"))),
+  );
+const qcPath = "qc-0.13.0.wasm.bin";
 import { createHash } from "node:crypto";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 export default defineConfig({
   plugins: [
     vue(),
+    {
+      name: "qc-engine",
+      configureServer(server) {
+        server.middlewares.use("/" + qcPath, (_, res) => res.end(engine()));
+      },
+      generateBundle() {
+        this.emitFile({ type: "asset", fileName: qcPath, source: engine() });
+      },
+    },
     {
       name: "offline-shell",
       apply: "build",
@@ -12,7 +29,8 @@ export default defineConfig({
         order: "post",
         handler(_, bundle) {
           const files = Object.keys(bundle)
-            .map((k) => k === "index.html" ? "/" : "/" + k)
+            .filter((k) => k !== qcPath)
+            .map((k) => (k === "index.html" ? "/" : "/" + k))
             .concat([
               "/manifest.webmanifest",
               "/icon-192.png",
@@ -53,6 +71,13 @@ self.addEventListener('fetch',event=>{
  const u=new URL(event.request.url)
  if(event.request.method!=='GET'||u.origin!==location.origin)return
  const path=event.request.mode==='navigate'?'/':u.pathname
+ if(path==="/qc-0.13.0.wasm.bin")event.respondWith(caches.open("qc-engine").then(async c=>{
+ const existing=await c.match(path)
+ if(existing)return existing
+ const res=await fetch(event.request)
+ if(res.ok&&!res.headers.get("content-type")?.includes("text/html"))await c.put(path,res.clone())
+ return res
+ }))
  if(FILES.includes(path))event.respondWith(caches.open(CACHE).then(async c=>await c.match(path)||fetch(event.request)))
 })
 `;

@@ -32,8 +32,8 @@ try {
   assert.equal(await slide.locator(".lyric-en").count(), 2);
   assert.equal(await slide.locator(".lyric-zh").count(), 2);
   assert.equal(await page.locator(".clip.ghost").count(), 1);
-  await page.getByRole("button", { name: "松开 K，留出间奏" }).click();
-  await slide.locator(".lyric-couple").first().waitFor({ state: "detached" });
+  await page.locator(".tour-steps button").first().click();
+  await page.locator(".preview").waitFor({ state: "detached" });
   const file = page.locator("input[type=file]");
   await file.setInputFiles(dir + "/sample.wav");
   await page.waitForFunction(() =>

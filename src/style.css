@@ -619,3 +619,23 @@ footer select {
     max-height: calc(100dvh - 310px) !important;
   }
 }
+
+@media (max-width: 1150px) {
+  header:has(.qc) .layout-bar > span {
+    display: none;
+  }
+}
+@media (max-width: 780px) {
+  header:has(.qc) strong {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  header .qc {
+    position: absolute;
+    right: 12px;
+    top: 58px;
+    z-index: 5;
+    background: #292729;
+  }
+}
