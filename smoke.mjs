@@ -36,6 +36,8 @@ try {
   await page.locator(".preview").waitFor({ state: "detached" });
   const file = page.locator("input[type=file]");
   await file.setInputFiles(dir + "/sample.wav");
+  await page.getByText("继续导入", { exact: true }).click({ timeout: 20000 });
+  await page.getByText("确认继续", { exact: true }).click();
   await page.waitForFunction(() =>
     document.querySelector("em")?.innerText.includes("08.000"),
   );
@@ -51,6 +53,8 @@ try {
   await page.locator('[title="删除字幕"]').click();
   await page.locator("nav button").first().click();
   await file.setInputFiles(dir + "/sample.wav");
+  await page.getByText("继续导入", { exact: true }).click({ timeout: 20000 });
+  await page.getByText("确认继续", { exact: true }).click();
   await page.getByText("跳过", { exact: true }).click();
   await page.locator(".draft").fill("第一句\n第二句\n第三句");
 
@@ -172,12 +176,14 @@ try {
       ),
     },
   ]);
+  await page.getByText("继续导入", { exact: true }).click({ timeout: 20000 });
+  await page.getByText("确认继续", { exact: true }).click();
   await page.getByPlaceholder("中文标题").waitFor();
   assert.equal(
     await page.getByPlaceholder("中文标题").inputValue(),
     "已有标题",
   );
-  assert.equal(await page.getByRole("dialog").count(), 0);
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
   await page.locator('[title="删除字幕"]').click();
   await page.locator('[title="添加字幕"]').click();
   await page.getByText("空白页", { exact: true }).click();

@@ -7,9 +7,12 @@ try {
   p.on("console", (m) => {
     if (m.type() === "error") console.log(m.text());
   });
-  p.on("requestfailed",r=>console.log(r.url().slice(0,120),r.failure()));
-p.on("response",r=>{if(/qc-|ffmpeg|worker/.test(r.url()))console.log(r.url(),r.status(),r.headers()["content-type"])});
-p.on("pageerror", console.error);
+  p.on("requestfailed", (r) => console.log(r.url().slice(0, 120), r.failure()));
+  p.on("response", (r) => {
+    if (/qc-|ffmpeg|worker/.test(r.url()))
+      console.log(r.url(), r.status(), r.headers()["content-type"]);
+  });
+  p.on("pageerror", console.error);
   p.setDefaultTimeout(12000);
   await p.goto(process.env.NEROLI_URL || "http://localhost:5289");
   await p.locator(".tour-panel").waitFor();
@@ -33,18 +36,19 @@ p.on("pageerror", console.error);
   await p
     .locator("input[type=file]")
     .setInputFiles({ name: "tone.wav", mimeType: "audio/wav", buffer: wav });
-  await p.getByText("跳过", { exact: true }).click();
-  await p.waitForFunction(
-    () =>
-      document.querySelector(".qc") &&
-      !document.querySelector(".qc").textContent.includes("中"),
-  );
-  await p.locator(".qc").click();
+  await p.getByText("继续导入", { exact: true }).waitFor();
+  await p.locator("summary").click();
   const report = await p.locator(".sheet").innerText();
   console.log(report);
   assert.match(report, /疑似硬切/);
   assert.match(report, /44100 Hz/);
   assert.match(report, /声道相关\s+1.00/);
+  assert.match(report, /可自动修复/);
+  assert.match(report, /需人工处理/);
+  await p.getByText("自动修复并继续", { exact: true }).click();
+  await p.getByText("确认继续", { exact: true }).click();
+  await p.getByText("跳过", { exact: true }).click();
+  assert.match(await p.locator(".filename").innerText(), /fixed.wav/);
 } finally {
   await b.close();
 }

@@ -5,6 +5,7 @@ const props = defineProps(["items", "meta", "layout"]);
 const host = ref(),
   canvas = ref(),
   renderer = shallowRef();
+const warning = ref("");
 let dead = false;
 onMounted(async () => {
   const r = await createStage(props.layout, host.value);
@@ -12,14 +13,26 @@ onMounted(async () => {
   renderer.value = r;
 });
 // Ignore playback ticks until the visible content changes.
-const content = computed(() => JSON.stringify([props.items, props.meta]));
-watch([renderer, content], ([r], _, cleanup) => {
+const content = computed(() => {
+  const { background, ...meta } = props.meta;
+  return JSON.stringify([props.items, meta]);
+});
+watch([renderer, content, () => props.meta.background], ([r], _, cleanup) => {
   if (!r) return;
   let stale = false;
   cleanup(() => (stale = true));
   const ctx = canvas.value.getContext("2d", { alpha: false });
-  r.preview(ctx, props.items, props.meta, () => !dead && !stale).catch((e) => {
-    if (!stale) console.warn(e);
+  r.preview(
+    ctx,
+    props.items,
+    props.meta,
+    () => !dead && !stale,
+    (over) => (warning.value = over ? "超出上半屏安全区" : ""),
+  ).catch((e) => {
+    if (!stale) {
+      warning.value = "预览失败 · 请检查背景图或字体";
+      console.warn(e);
+    }
   });
 });
 onUnmounted(() => {
@@ -35,5 +48,6 @@ onUnmounted(() => {
       :height="layout.height"
       aria-label="侧屏预览"
     />
+    <span class="safe-warning" role="status" v-if="warning">{{ warning }}</span>
   </div>
 </template>

@@ -514,14 +514,18 @@ function message(s) {
   notice.value = true;
 }
 function snapshot() {
-  return JSON.stringify({
-    cues: cues.value,
-    draft: draft.value,
-    joins: joins.value,
-    meta: meta.value,
-    mode: mode.value,
-    limit: limit.value,
-  });
+  const { background, ...settings } = meta.value;
+  return {
+    background,
+    json: JSON.stringify({
+      cues: cues.value,
+      draft: draft.value,
+      joins: joins.value,
+      meta: settings,
+      mode: mode.value,
+      limit: limit.value,
+    }),
+  };
 }
 function save() {
   past.value.push(snapshot());
@@ -532,7 +536,9 @@ function undo(from, to) {
   if (!from.length) return;
   pending.value = null;
   to.push(snapshot());
-  const data = JSON.parse(from.pop());
+  const { background, json } = from.pop();
+  const data = JSON.parse(json);
+  if (background) data.meta.background = background;
   cues.value = data.cues;
   draft.value = data.draft;
   joins.value = data.joins || [];
@@ -713,7 +719,7 @@ async function loadAudio(file) {
   const url = URL.createObjectURL(file),
     old = audio.src;
   mediaFile = file;
-  checkAudio(file);
+
   audio.src = url;
   audio.load();
   if (old) URL.revokeObjectURL(old);
@@ -724,7 +730,7 @@ async function loadAudio(file) {
     !meta.value.title ||
     meta.value.title === name.value.replace(/\.[^.]+$/, "")
   )
-    meta.value.title = file.name.replace(/\.[^.]+$/, "");
+    meta.value.title = file.name.replace(/(?:\.fixed)?\.[^.]+$/, "");
   name.value = file.name;
   meta.value.audio = "./" + file.name;
   cap();
@@ -737,16 +743,21 @@ async function files(list) {
   busy.value = true;
   over.value = false;
   try {
-    for (const file of Array.from(list)) {
+    const batch = Array.from(list);
+    const audioFiles = batch.filter(
+      (f) =>
+        f.type.startsWith("audio/") ||
+        /\.(wav|m4a|mp3|flac|ogg|aac|opus)$/i.test(f.name),
+    );
+    if (audioFiles.length) {
+      const result = await preflight(audioFiles.at(-1));
+      if (!result) return;
+      await loadAudio(result.file);
+      quality.value = result.report;
+      importedAudio = true;
+    }
+    for (const file of batch.filter((f) => !audioFiles.includes(f))) {
       const ext = file.name.split(".").pop().toLowerCase();
-      if (
-        file.type.startsWith("audio/") ||
-        /^(wav|m4a|mp3|flac|ogg|aac|opus)$/.test(ext)
-      ) {
-        await loadAudio(file);
-        importedAudio = true;
-        continue;
-      }
       if (!["txt", "srt", "vtt", "lrc", "ass", "ssa", "json"].includes(ext))
         throw Error("不支持此文件类型");
       const text = await file.text();
@@ -773,6 +784,8 @@ async function files(list) {
           ...result.meta,
           fontVariant: result.meta.fontVariant || "sc",
         };
+      if (importedAudio && quality.value?.fixed)
+        meta.value.audio = "./" + mediaFile.name;
       tab.value = "轴";
       timelineFocus();
       select(cues.value[0]);
@@ -791,25 +804,100 @@ async function files(list) {
   }
 }
 let mediaFile;
-const quality = ref(null);
-let job;
-async function checkAudio(file) {
-  job?.abort();
-  const request = (job = new AbortController());
-  quality.value = { status: "质检中…" };
+const quality = ref(null),
+  candidate = ref(null),
+  checkingFile = ref("");
+const reportView = computed(() => candidate.value || quality.value);
+const colors = ["#81d9a0", "#ffda71", "#ff8e87"];
+const qcProgress = ref(0),
+  confirmRisk = ref(false);
+let decide, job;
+function dismiss() {
+  if (job) job.abort();
+  decide?.("cancel");
+  modal.value = "";
+}
+function choose(action) {
+  if (
+    action !== "cancel" &&
+    candidate.value?.level === 2 &&
+    !confirmRisk.value
+  ) {
+    confirmRisk.value = action;
+    return;
+  }
+  decide?.(action);
+}
+function updateCheck(value, label) {
+  if (job?.signal.aborted) return;
+  qcProgress.value = Math.max(qcProgress.value, Math.floor(value));
+  if (label) checkingFile.value = label;
+}
+async function preflight(file) {
+  const controller = (job = new AbortController());
+  const { signal } = controller;
+  modal.value = "音频质检";
   try {
-    const { inspect } = await import("./quality");
-    if (request.signal.aborted) return;
-    const report = await inspect(file, request.signal);
-    if (!request.signal.aborted) quality.value = report;
-  } catch (error) {
-    if (request.signal.aborted) return;
-    console.error(error);
-    quality.value = { status: "质检失败", failed: true };
+    let plan;
+    while (!signal.aborted) {
+      qcProgress.value = 0;
+      checkingFile.value = plan ? "修复音频" : "正在质检";
+      let report;
+      try {
+        const { inspect } = await import("./quality");
+        signal.throwIfAborted();
+        const result = await inspect(file, signal, plan, updateCheck);
+        signal.throwIfAborted();
+        if (plan) {
+          const manual = plan.items.filter((i) => i.level === 2);
+          return {
+            file: result,
+            report: {
+              ...plan,
+              fixed: true,
+              level: manual.length ? 2 : 0,
+              status: manual.length ? "仍需人工处理" : "已修复",
+              items: plan.items.filter((i) => i.level !== 1),
+            },
+          };
+        }
+        report = result;
+      } catch (error) {
+        if (signal.aborted) return;
+        console.error(error);
+        report = {
+          status: plan ? "修复失败" : "质检未完成",
+          failed: true,
+          level: 2,
+          items: [],
+        };
+      }
+      candidate.value = report;
+      checkingFile.value = "";
+      if (report.level === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        if (!signal.aborted) return { file, report };
+        return;
+      }
+      const action = await new Promise((resolve) => (decide = resolve));
+      decide = null;
+      confirmRisk.value = false;
+      if (action === "cancel") return;
+      if (action === "continue") return { file, report };
+      if (action === "fix") plan = report;
+    }
+  } finally {
+    candidate.value = null;
+    checkingFile.value = "";
+    confirmRisk.value = false;
+    job = null;
+    modal.value = "";
   }
 }
-onUnmounted(() => job?.abort());
-
+onUnmounted(() => {
+  job?.abort();
+  decide?.("cancel");
+});
 const rendering = ref(null);
 import { layouts } from "./stage";
 const target = computed(() =>
@@ -823,6 +911,32 @@ const ledStretch = computed({
   get: () => target.value === "led",
   set: (on) => (meta.value.layout = on ? "led" : "landscape"),
 });
+import { readBackground } from "./background";
+async function changeBackground(event) {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  try {
+    const data = await readBackground(file);
+    save();
+    meta.value.background = {
+      mask: true,
+      x: 50,
+      y: 50,
+      brightness: 100,
+      ...meta.value.background,
+      data,
+    };
+  } catch {
+    message("无法读取背景图，请选择 JPEG、PNG 或 WebP");
+  }
+}
+function saveFixed() {
+  const link = document.createElement("a");
+  link.href = audio.src;
+  link.download = mediaFile.name;
+  link.click();
+}
 const layout = computed(() => layouts[target.value]);
 async function exportMovie() {
   const outputTarget = target.value;
@@ -996,14 +1110,15 @@ onUnmounted(() => {
     <header :inert="introActive">
       <img src="../mark.svg" width="32" /><strong>NeroliSubs</strong>
       <v-btn
-        v-if="quality && !introActive"
+        v-if="(quality || checkingFile) && !introActive"
         class="qc"
         size="small"
         variant="tonal"
-        :color="quality.failed || quality.count ? 'primary' : undefined"
+        :disabled="!!checkingFile"
+        :color="checkingFile ? undefined : colors[quality.level]"
         title="音频质检"
         @click="modal = '音频质检'"
-        >{{ quality.status }}</v-btn
+        >{{ checkingFile || quality.status }}</v-btn
       >
       <span class="filename">{{ name || "未命名项目" }}</span>
       <div class="space" />
@@ -1026,6 +1141,12 @@ onUnmounted(() => {
           hide-details
           density="compact"
         />
+        <v-btn
+          v-if="orientation === 'landscape'"
+          :disabled="rendering !== null"
+          @click="modal = '背景'"
+          >背景</v-btn
+        >
         <span>{{ layout.width }} × {{ layout.height }}</span>
       </div>
 
@@ -1366,14 +1487,14 @@ onUnmounted(() => {
       :retain-focus="!introActive"
       :persistent="introActive"
       :class="{ 'tour-dialog': introActive }"
-      @update:model-value="modal = ''"
+      @update:model-value="dismiss"
       :max-width="460"
     >
       <v-card rounded="xl" class="sheet" :inert="introActive">
         <div class="times">
           <h3>{{ modal }}</h3>
           <div class="space" />
-          <v-btn icon @click="modal = ''"><X /></v-btn>
+          <v-btn icon @click="dismiss"><X /></v-btn>
         </div>
         <template v-if="modal === '添加标题页？'">
           <p>
@@ -1390,6 +1511,62 @@ onUnmounted(() => {
             >
           </div>
         </template>
+        <template v-else-if="modal === '背景'">
+          <input
+            ref="photo"
+            hidden
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            @change="changeBackground"
+          />
+          <v-btn @click="$refs.photo.click()">{{
+            meta.background ? "更换图片" : "选择图片"
+          }}</v-btn>
+          <template v-if="meta.background?.data">
+            <img
+              class="bg-thumb"
+              v-if="
+                /^data:image\/(jpeg|png|webp);base64,/i.test(
+                  meta.background.data,
+                )
+              "
+              :src="meta.background.data"
+              alt="背景原图"
+            />
+            <v-switch
+              label="背景蒙版"
+              hide-details
+              :model-value="meta.background.mask !== false"
+              @update:model-value="
+                meta.background = { ...meta.background, mask: $event }
+              "
+            />
+            <label
+              v-for="(label, key) in {
+                x: '水平位置',
+                y: '垂直位置',
+                brightness: '亮度',
+              }"
+              :key="key"
+              class="bg-adjust"
+              >{{ label }}
+              <input
+                type="range"
+                min="0"
+                max="100"
+                :value="
+                  meta.background[key] ?? (key === 'brightness' ? 100 : 50)
+                "
+                @input="
+                  meta.background = {
+                    ...meta.background,
+                    [key]: Number($event.target.value),
+                  }
+                "
+            /></label>
+            <v-btn @click="delete meta.background">移除背景</v-btn>
+          </template>
+        </template>
         <template v-else-if="modal === '新增'">
           <v-btn
             @click="
@@ -1402,22 +1579,87 @@ onUnmounted(() => {
           <v-btn @click="insertPage('blank')">空白页</v-btn>
         </template>
         <template v-else-if="modal === '音频质检'">
-          <strong>{{ quality.status }}</strong>
-          <v-btn v-if="quality.failed" @click="checkAudio(mediaFile)"
-            >重新检查</v-btn
-          >
-          <div
-            v-for="item in quality.items"
-            :key="item.label"
-            :style="{ color: item.warn ? '#ffb58d' : undefined }"
-          >
-            {{ item.warn ? "⚠ " : "" }}{{ item.label }}　{{ item.value }}
+          <div v-if="checkingFile" role="status">
+            {{ checkingFile }} · {{ qcProgress }}%<progress
+              style="width: 100%; accent-color: #ffb58d"
+              :value="qcProgress"
+              max="100"
+            />
           </div>
-          <small v-if="quality.format"
-            >{{ quality.format }}<br />成片建议 AAC-LC 双声道，至少 192 kbps，48
-            kHz。</small
-          >
-        </template>
+          <template v-else-if="reportView">
+            <strong
+              v-if="
+                reportView.level === 0 || reportView.failed || reportView.fixed
+              "
+              :style="{ color: colors[reportView.level] }"
+              ><Check v-if="reportView.level === 0" />{{
+                reportView.status
+              }}</strong
+            >
+            <template v-for="level in [2, 1]" :key="level">
+              <div v-if="reportView.items.some((i) => i.level === level)">
+                <b :style="{ color: colors[level] }">{{
+                  level === 2 ? "需人工处理" : "可自动修复"
+                }}</b>
+                <div
+                  v-for="item in reportView.items.filter(
+                    (i) => i.level === level,
+                  )"
+                  :key="item.label"
+                >
+                  {{ item.label }}　{{ item.value }}
+                </div>
+              </div></template
+            >
+            <v-btn v-if="reportView.fixed" @click="saveFixed"
+              >保存修复副本</v-btn
+            >
+            <details v-if="!reportView.failed">
+              <summary>
+                {{ reportView.fixed ? "原音频检测详情" : "检测详情" }}
+              </summary>
+              <div
+                v-for="item in reportView.items.filter((i) => !i.level)"
+                :key="item.label"
+              >
+                {{ item.label }}　{{ item.value }}
+              </div>
+              <small>{{ reportView.format }}</small>
+            </details>
+            <template v-if="candidate?.level">
+              <template v-if="confirmRisk">
+                <p>仍有未解决的问题。确定继续使用这份素材吗？</p>
+                <div class="times">
+                  <v-btn @click="confirmRisk = false">返回</v-btn
+                  ><v-btn
+                    variant="flat"
+                    color="primary"
+                    @click="choose(confirmRisk)"
+                    >确认继续</v-btn
+                  >
+                </div>
+              </template>
+              <template v-else>
+                <v-btn v-if="candidate.failed" @click="choose('retry')"
+                  >重试</v-btn
+                >
+                <template v-if="candidate.items.some((i) => i.level === 1)">
+                  <small>使用修复副本打轴，保留原文件。</small>
+                  <v-btn variant="flat" color="primary" @click="choose('fix')"
+                    >自动修复并继续</v-btn
+                  >
+                </template>
+                <div class="times">
+                  <v-btn @click="dismiss">取消导入</v-btn>
+                  <div class="space" />
+                  <v-btn variant="tonal" @click="choose('continue')"
+                    >继续导入</v-btn
+                  >
+                </div>
+              </template></template
+            ></template
+          ></template
+        >
         <template v-else-if="modal === '帮助'">
           <v-btn variant="tonal" @click="openIntro()">新手教程</v-btn
           ><v-btn @click="openIntro(true)">完整演示</v-btn>

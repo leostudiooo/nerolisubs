@@ -16,7 +16,11 @@ try {
       ) {
         if (this.canvas.matches(".preview canvas"))
           this.canvas.dataset.sourceWidth = args[0].width;
-        else if (!this.canvas.isConnected && !window.captured)
+        else if (
+          !this.canvas.isConnected &&
+          this.getContextAttributes().alpha === false &&
+          !window.captured
+        )
           window.captured = this.canvas.toDataURL();
       }
       return result;
@@ -44,6 +48,8 @@ try {
       ),
     },
   ]);
+  await p.getByText("继续导入", { exact: true }).click();
+  await p.getByText("确认继续", { exact: true }).click();
   for (const [width, height, source] of [
     [1080, 1920, 1080],
     [1920, 1080, 1920],
@@ -56,12 +62,83 @@ try {
       '.preview canvas[data-source-width="' + source + '"]',
     );
     await canvas.waitFor();
+    if (source === 1920) {
+      const pixel = () =>
+        canvas.evaluate(
+          (el) => el.getContext("2d").getImageData(10, 10, 1, 1).data[0],
+        );
+      assert.equal(await pixel(), 0);
+      await p.getByRole("button", { name: "背景", exact: true }).click();
+      const photo = execFileSync("ffmpeg", [
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=white:s=640x360",
+        "-frames:v",
+        "1",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "png",
+        "-",
+      ]);
+      await p.locator(".sheet input[type=file]").setInputFiles({
+        name: "white.png",
+        mimeType: "image/png",
+        buffer: photo,
+      });
+      const toggle = p.getByText("背景蒙版", { exact: true });
+      await toggle.waitFor();
+      await p.waitForFunction(
+        () =>
+          document
+            .querySelector(".preview canvas")
+            .getContext("2d")
+            .getImageData(10, 10, 1, 1).data[0] > 0,
+      );
+      assert.ok((await pixel()) < 120);
+      await toggle.click();
+      await p.waitForFunction(
+        () =>
+          document
+            .querySelector(".preview canvas")
+            .getContext("2d")
+            .getImageData(10, 10, 1, 1).data[0] > 250,
+      );
+      await toggle.click();
+      await p.keyboard.press("Escape");
+      await p.locator(".sheet").waitFor({ state: "hidden" });
+      assert.ok((await pixel()) < 120);
+    }
     await p.locator(".font-status").waitFor({ state: "hidden" });
     await p.waitForFunction(
       () =>
         document.querySelector(".preview iframe").contentDocument.fonts
           .status === "loaded",
     );
+    if (source !== 1080) {
+      console.log(
+        "Han capacity",
+        await p
+          .frameLocator(".preview iframe")
+          .locator(".lyric-zh")
+          .first()
+          .evaluate((el) => {
+            const test = el.cloneNode();
+            el.parentNode.append(test);
+            let count = 0;
+            for (let i = 1; i <= 60; i++) {
+              test.textContent = "歌".repeat(i);
+              if (test.offsetHeight > 100) break;
+              count = i;
+            }
+            test.remove();
+            return count;
+          }),
+      );
+    }
     await canvas.evaluate((el) => {
       window.captured = null;
       window.expected = el.toDataURL();
@@ -93,6 +170,22 @@ try {
       .toString()
       .trim();
     assert.equal(dimensions, width + "," + height);
+    const stream = JSON.parse(
+      execFileSync("ffprobe", [
+        "-v",
+        "error",
+        "-select_streams",
+        "a:0",
+        "-show_streams",
+        "-of",
+        "json",
+        await file.path(),
+      ]),
+    ).streams[0];
+    assert.equal(stream.profile, "LC");
+    assert.equal(stream.channels, 2);
+    assert.equal(stream.sample_rate, "48000");
+    console.log(stream.bit_rate);
     console.log(source, dimensions, "identical");
   }
 } finally {

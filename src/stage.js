@@ -1,3 +1,4 @@
+import { backgroundCache } from "./background";
 import { fontCSS } from "./fonts";
 import template from "../generator/template.html?raw";
 function renderBlocks(frame, stageTarget, items, meta) {
@@ -115,17 +116,23 @@ export async function createStage(
   const surface = doc.createElement("canvas");
   surface.width = stageWidth;
   surface.height = stageHeight;
+  const backdrop = backgroundCache(stageWidth, stageHeight);
+  const landscape = stageWidth > stageHeight;
+  if (landscape) {
+    stage.style.justifyContent = "flex-start";
+    stage.style.paddingTop = stageHeight * 0.08 + "px";
+  }
   const brush = surface.getContext("2d");
   return {
     frame,
-    async preview(ctx, items, meta, current) {
+    async preview(ctx, items, meta, current, warn) {
       renderBlocks(frame, stage, items, meta);
       const update = fontCSS(stage);
-      await draw(ctx, current);
+      await draw(ctx, current, meta, warn);
       const css = await update;
       if (!current() || style.textContent === css) return;
       style.textContent = css;
-      await draw(ctx, current);
+      await draw(ctx, current, meta, warn);
     },
     async prepare(items, meta) {
       const target = doc.createElement("div");
@@ -140,16 +147,24 @@ export async function createStage(
     remove: () => frame.remove(),
     async paint(ctx, items, meta) {
       renderBlocks(frame, stage, items, meta);
-      await draw(ctx);
+      await draw(ctx, undefined, meta);
     },
   };
-  async function draw(ctx, current = () => true) {
+  async function draw(ctx, current = () => true, meta, warn) {
     stage.getBoundingClientRect();
     await doc.fonts.ready;
     if (!current()) return;
+    const background = await backdrop(meta.background);
+    if (!current()) return;
+    warn?.(
+      landscape &&
+        (stage.lastElementChild?.getBoundingClientRect().bottom ?? 0) >
+          stageHeight / 2,
+    );
     ctx.fillStyle = "black";
     ctx.fillRect(0, 0, width, height);
     brush.clearRect(0, 0, stageWidth, stageHeight);
+    if (background) brush.drawImage(background, 0, 0);
     for (const el of stage.querySelectorAll(
       ".lyric-en,.lyric-zh,.title-slide > div",
     ))

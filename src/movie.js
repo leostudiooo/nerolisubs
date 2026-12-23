@@ -17,10 +17,18 @@ export async function renderMovie(
   target = "portrait",
 ) {
   const { width, height } = layouts[target];
-  const buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
+  let buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
     await file.arrayBuffer(),
   );
-  const channels = buffer.numberOfChannels;
+  if (buffer.numberOfChannels !== 2) {
+    const mix = new OfflineAudioContext(2, buffer.length, 48000);
+    const source = mix.createBufferSource();
+    source.buffer = buffer;
+    source.connect(mix.destination);
+    source.start();
+    buffer = await mix.startRendering();
+  }
+  const channels = 2;
   if (
     !(await canEncodeVideo("avc", { width, height })) ||
     !(await canEncodeAudio("aac", {
@@ -53,7 +61,7 @@ export async function renderMovie(
     bitrate,
     hardwareAcceleration,
   });
-  const sound = new AudioBufferSource({ codec: "aac", bitrate: 192000 });
+  const sound = new AudioBufferSource({ codec: "aac", bitrate: 256000 });
   output.addVideoTrack(video);
   output.addAudioTrack(sound);
   const end = buffer.duration * 1000;
