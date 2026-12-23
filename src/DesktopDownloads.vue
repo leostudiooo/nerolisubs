@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, ref } from "vue";
 import { installers, latestRelease, repo } from "./release.js";
-const platforms = { macos: "macOS", windows: "Windows", linux: "Linux · DEB" };
+const platforms = { macos: "macOS", windows: "Windows", linux: "Linux（DEB）" };
 const packages = ref([]);
 const status = ref("正在获取最新版本…");
 onMounted(async () => {

@@ -12,11 +12,20 @@ import {
   VSwitch,
   VIcon,
   VOverlay,
+  VProgressCircular,
+  VMenu,
   VList,
   VListItem,
 } from "vuetify/components";
 import App from "./App.vue";
 import "./style.css";
+const fieldDefaults = {
+  variant: "outlined",
+  density: "compact",
+  hideDetails: true,
+  color: "primary",
+};
+
 if (window.__TAURI_INTERNALS__ && window.__NEROLI_RENDER__) {
   const invoke = window.__TAURI_INTERNALS__.invoke;
   import("./desktop-job.js")
@@ -37,6 +46,8 @@ if (window.__TAURI_INTERNALS__ && window.__NEROLI_RENDER__) {
           VSwitch,
           VIcon,
           VOverlay,
+          VProgressCircular,
+          VMenu,
           VList,
           VListItem,
         },
@@ -54,11 +65,14 @@ if (window.__TAURI_INTERNALS__ && window.__NEROLI_RENDER__) {
           },
         },
         defaults: {
-          VBtn: { rounded: "xl", variant: "text" },
-          VTextField: {
+          VTextField: fieldDefaults,
+          VSelect: fieldDefaults,
+          VBtn: { rounded: "lg", variant: "tonal" },
+          VSwitch: {
+            color: "primary",
+            inset: true,
+            size: "small",
             density: "compact",
-            variant: "outlined",
-            hideDetails: true,
           },
         },
       }),

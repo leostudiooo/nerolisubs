@@ -66,8 +66,8 @@ async function copy() {
 textarea {
   width: 100%;
   padding: 12px;
+  border-radius: 8px;
   border: 1px solid currentColor;
-  border-radius: 12px;
   font: inherit;
   font-size: 13px;
   resize: vertical;

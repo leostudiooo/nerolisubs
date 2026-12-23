@@ -83,7 +83,7 @@ pub fn render_save(
 
 #[tauri::command]
 pub fn render_error(app: AppHandle, _job: State<'_, Job>, message: String) {
-    eprintln!("处理失败 · {message}");
+    eprintln!("处理失败：{message}");
     app.exit(1)
 }
 

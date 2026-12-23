@@ -191,7 +191,7 @@ const options = {
   "--source": variants.sourceVariant.enum.join("|") + "，原文默认 auto",
   "--target": variants.fontVariant.enum.join("|") + "，译文默认 sc",
   "--layout":
-    "portrait（默认竖屏）|landscape（横屏）|led（3200×1520 压入 1920×1080）",
+    "portrait（默认竖屏）|landscape（横屏）|led（按 3200∶1520 排版，仅横向压缩至 1920×1080）",
   "--duration": "音频秒数，用于检查越界",
   "--limit": "LRC 单句最长秒数，0.1 至 60，默认 5",
   "--json": "帮助与错误使用 JSON",
@@ -230,7 +230,7 @@ export function help(topic, json) {
     });
   console.log(
     [
-      "NeroliSubs · 演出字幕视频",
+      "NeroliSubs",
       ...Object.values(selected).map(
         ([usage, desc]) => "  nerolisubs " + usage + "  " + desc,
       ),

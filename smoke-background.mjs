@@ -35,10 +35,10 @@ try {
   await play.click();
   await p.locator(".draft").fill("甲\n乙");
   assert.ok(await exp.isDisabled());
-  await qc.filter({ hasText: "转码" }).waitFor({ timeout: 90000 });
+  await p.locator('.qc[aria-label*="转码"]').waitFor({ timeout: 90000 });
   await input.setInputFiles(track);
   await p.keyboard.press("Escape");
-  await qc.filter({ hasText: "等待暂停" }).waitFor({ timeout: 150000 });
+  await p.locator('.qc[aria-label*="等待暂停"]').waitFor({ timeout: 150000 });
   assert.ok(await exp.isDisabled());
   assert.equal(await p.locator(".filename").innerText(), "长音频.MP3");
   const pos = () => p.locator("footer code").first().innerText();
@@ -53,7 +53,7 @@ try {
   await input.setInputFiles(track);
   p.once("dialog", (d) => d.accept());
   await p.locator('[title="取消音频处理"]').click();
-  await p.locator('[title="音频质检"]').waitFor();
+  await p.locator('[data-state="report"]').waitFor();
   await input.setInputFiles({
     name: "broken.mp3",
     mimeType: "audio/mpeg",

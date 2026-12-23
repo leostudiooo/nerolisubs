@@ -40,6 +40,7 @@ try {
     await p.locator(".sheet .times button").click();
     await p.locator(".sheet").waitFor({ state: "hidden" });
   };
+  await btn("帮助").click();
   await btn("下载桌面版").waitFor();
   assert.equal(hits, 0);
   await btn("下载桌面版").click();

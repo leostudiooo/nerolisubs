@@ -54,7 +54,8 @@ try {
     await p.locator(".tour-panel").waitFor();
     await p.getByText("开始打轴", { exact: true }).click();
     await p.getByTitle("语言与设置").click();
-    await p.getByText("更好的界面字体", { exact: true }).click();
+    await p.getByText("高级设置", { exact: true }).click();
+    await p.getByText("使用 Noto Sans SC", { exact: true }).click();
     await p.waitForFunction(() =>
       document.documentElement.hasAttribute("data-unified-ui"),
     );

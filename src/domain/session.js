@@ -48,7 +48,7 @@ export function execute(
       current = { ...current, cues, editor };
     } catch (error) {
       throw Object.assign(
-        Error("操作 " + (i + 1) + " · " + error.message, { cause: error }),
+        Error("操作 " + (i + 1) + "：" + error.message, { cause: error }),
         { code: "INVALID_EDIT", index: i },
       );
     }

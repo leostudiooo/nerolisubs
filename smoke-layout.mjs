@@ -14,9 +14,10 @@ try {
         args[0] instanceof HTMLCanvasElement ||
         args[0]?.tagName === "CANVAS"
       ) {
-        if (this.canvas.matches(".preview canvas"))
+        if (this.canvas.matches(".preview canvas")) {
           this.canvas.dataset.sourceWidth = args[0].width;
-        else if (
+          this.canvas.dataset.sourceHeight = args[0].height;
+        } else if (
           !this.canvas.isConnected &&
           this.getContextAttributes().alpha === false &&
           !window.captured
@@ -54,19 +55,25 @@ try {
       ),
     },
   ]);
-  await p.locator('.qc[title="音频质检"]').waitFor();
+  await p.locator('.qc[data-state="report"]').waitFor();
+  const ledWidth = Math.round((1080 * 3200) / 1520);
+  let landscapeRows;
   for (const [width, height, source] of [
     [1080, 1920, 1080],
     [1920, 1080, 1920],
-    [1920, 1080, 3200],
+    [1920, 1080, ledWidth],
   ]) {
     if (source === 1920)
       await p.getByLabel("画面版式").selectOption("landscape");
-    if (source === 3200) await p.locator(".layout-bar .v-switch").click();
+    if (source === ledWidth) await p.locator(".layout-bar .v-switch").click();
     const canvas = p.locator(
       '.preview canvas[data-source-width="' + source + '"]',
     );
     await canvas.waitFor();
+    assert.equal(
+      Number(await canvas.getAttribute("data-source-height")),
+      height,
+    );
     if (source === 1920) {
       const pixel = () =>
         canvas.evaluate(
@@ -124,6 +131,27 @@ try {
           .status === "loaded",
     );
     if (source !== 1080) {
+      const rows = await canvas.evaluate((el) => {
+        const { data } = el
+          .getContext("2d")
+          .getImageData(0, 0, el.width, el.height);
+        const occupied = [];
+        for (let y = 0; y < el.height; y++) {
+          for (let x = 0; x < el.width; x++) {
+            if (data[4 * (y * el.width + x)] > 150) {
+              occupied.push(y);
+              break;
+            }
+          }
+        }
+        return occupied;
+      });
+      if (source === 1920) landscapeRows = rows;
+      else {
+        assert.ok(rows.length);
+        assert.equal(rows[0], landscapeRows[0]);
+        assert.equal(rows.at(-1), landscapeRows.at(-1));
+      }
       console.log(
         "Han capacity",
         await p

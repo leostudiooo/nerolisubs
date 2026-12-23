@@ -35,7 +35,7 @@ export function useAgent(session, read, context) {
         name,
         args,
       );
-      status.value = "最近调用 · " + name;
+      status.value = "最近调用了 " + name;
       return { value };
     } catch (e) {
       status.value = e.message;
@@ -97,7 +97,7 @@ export function useAgent(session, read, context) {
       } catch (error) {
         disconnectWeb();
         if (error.name !== "AbortError")
-          status.value = "连接失败 · " + error.message;
+          status.value = "连接失败：" + error.message;
       } finally {
         pending.value = false;
       }

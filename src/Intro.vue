@@ -16,7 +16,7 @@ const steps = [
   { title: "导入音频和文稿", duration: 3700 },
   { title: "两句同屏", duration: 3400 },
   { title: "J / K 交替打轴", duration: 6400 },
-  { title: "拖动波形打轴", duration: 3200 },
+  { title: "Shift 拖动波形打轴", duration: 3200 },
   { title: "导出视频", duration: 2700 },
 ];
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -273,6 +273,7 @@ onUnmounted(() => {
 </template>
 <style scoped>
 .tour-panel {
+  border-radius: 32px;
   z-index: 2500;
   display: flex;
   align-items: center;
@@ -281,7 +282,6 @@ onUnmounted(() => {
   width: min(660px, calc(100% - 24px));
   padding: 8px 10px 8px 22px;
   margin: 12px 0;
-  border-radius: 32px;
   background: #332c29;
   box-shadow:
     0 0 0 1px #ffb58d50,
@@ -314,7 +314,7 @@ onUnmounted(() => {
   content: "";
   position: absolute;
   inset: 15px 0;
-  border-radius: 6px;
+  border-radius: 4px;
   background: #6a5b54;
 }
 .tour-steps button:hover:before,
@@ -335,12 +335,12 @@ onUnmounted(() => {
   background: #212124;
 }
 .tour-keys kbd {
+  border-radius: 12px;
   display: grid;
   place-items: center;
   min-width: 58px;
   padding: 0 16px;
   height: 50px;
-  border-radius: 13px;
   background: #464349;
   box-shadow:
     0 6px #121215,
@@ -361,7 +361,6 @@ onUnmounted(() => {
   min-width: 0;
   padding: 0;
   font: 700 min(9vw, 11vh, 112px)/1 system-ui;
-  border-radius: 20%;
 }
 .tour-keys .down {
   transform: translateY(5px);
@@ -390,6 +389,7 @@ onUnmounted(() => {
   filter: drop-shadow(0 2px 3px #0009);
 }
 .tour-pointer span {
+  border-radius: 12px;
   position: absolute;
   bottom: 100%;
   right: 0;
@@ -399,7 +399,6 @@ onUnmounted(() => {
   gap: 8px;
   background: #ffcfb5;
   padding: 10px 16px;
-  border-radius: 14px;
   box-shadow: 0 8px 22px #0007;
   font-weight: 600;
 }
