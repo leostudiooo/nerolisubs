@@ -40,7 +40,7 @@ export function packProject(project, audio) {
   files["project.json"] = [json, { level: 6 }];
   return zipSync(files, { level: 0 });
 }
-export function unpackProject(bytes) {
+export function unpackProject(bytes, checkAudioSize) {
   const seen = new Set();
   let total = 0;
   const files = unzipSync(bytes, {
@@ -52,6 +52,7 @@ export function unpackProject(bytes) {
         )
       )
         throw Error("工程文件名异常");
+      if (name.startsWith("audio.")) checkAudioSize?.(originalSize);
       seen.add(name);
       total += originalSize;
       if (total > max || (name === "project.json" && originalSize > 16777216))

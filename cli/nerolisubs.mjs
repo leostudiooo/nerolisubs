@@ -110,7 +110,10 @@ async function main() {
   if (command === "render") {
     if (!process.env.NEROLI_RENDER_PLAN)
       throw Error("请通过 NeroliSubs 桌面版主程序运行 render");
-    if (v.audio) delete meta.audioBase64;
+    if (v.audio) {
+      delete meta.audioBase64;
+      delete meta.quality;
+    }
     const audio = v.audio
       ? resolve(v.audio)
       : meta.audio

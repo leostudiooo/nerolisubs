@@ -30,7 +30,7 @@ export async function renderMovie(
     config?.codec === "mp4a.40.2" &&
     config.sampleRate === 48000 &&
     config.numberOfChannels === 2 &&
-    meta.quality?.fixed === true;
+    (meta.quality?.encodedAAC === true || meta.quality?.fixed === true);
   let buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
     await file.arrayBuffer(),
   );
