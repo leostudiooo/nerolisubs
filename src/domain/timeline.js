@@ -139,7 +139,7 @@ export function applyEdits(input, batch) {
       replacements = [next];
       cues.sort((a, b) => a.start - b.start);
     } catch (error) {
-      throw Error("操作 " + (i + 1) + " · " + error.message);
+      throw Error("操作 " + (i + 1) + "：" + error.message);
     }
   }
   return { cues, replacements };
@@ -190,4 +190,59 @@ export function cap(cues, total, limit) {
       );
   }
   return limit;
+}
+
+// A live J/K take owns its cut points. A fully covered lyric stays editable.
+export function punchBoundaries(cues, start, end) {
+  return cues
+    .map((cue) => {
+      if (
+        cue.type !== "lyric" ||
+        cue.end <= start ||
+        cue.start >= end ||
+        (cue.start >= start && cue.end <= end)
+      )
+        return cue;
+      const { lrcUntil, ...fixed } = cue;
+      return cue.start < start
+        ? { ...fixed, end: start, openEnd: false }
+        : { ...fixed, start: end, openEnd: false };
+    })
+    .sort((a, b) => a.start - b.start);
+}
+
+// Intersect each selected clip's travel with the fixed clips on either side.
+// Existing overlaps may shrink, but must never force a jump on pointerdown.
+export function moveBounds(cues, ids, duration) {
+  let min = -Infinity,
+    max = Infinity,
+    fixedEnd = 0,
+    movingEnd = 0;
+  cues.forEach(({ start, end }, i) => {
+    if (ids.has(i)) {
+      min = Math.max(min, fixedEnd - start);
+      max = Math.min(max, duration - end);
+      movingEnd = Math.max(movingEnd, end);
+    } else {
+      if (movingEnd) max = Math.min(max, start - movingEnd);
+      fixedEnd = Math.max(fixedEnd, end);
+    }
+  });
+  return { min: Math.min(0, min), max: Math.max(0, max) };
+}
+
+export function moveSelection(cues, ids, delta, duration) {
+  const { min, max } = moveBounds(cues, ids, duration);
+  if (!Number.isSafeInteger(delta) || !delta || delta < min || delta > max)
+    return cues;
+  return cues.map((cue, i) => {
+    if (!ids.has(i)) return cue;
+    const { lrcUntil, ...rest } = cue;
+    return {
+      ...rest,
+      start: cue.start + delta,
+      end: cue.end + delta,
+      openEnd: false,
+    };
+  });
 }

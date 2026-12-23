@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
+import { moveBounds } from "./domain/timeline.js";
 import { drawWaveform } from "./waveform";
 import { body, stamp } from "./formats";
 const p = defineProps([
@@ -9,16 +10,22 @@ const p = defineProps([
   "now",
   "zoom",
   "selected",
+  "selection",
+  "tool",
   "editing",
   "pending",
   "running",
 ]);
 const emit = defineEmits([
   "select",
+  "selectRange",
+  "extendSelection",
   "seek",
   "create",
   "resize",
+  "moveSelection",
   "dropLine",
+  "insertMenu",
   "edit",
   "zoom",
 ]);
@@ -31,8 +38,8 @@ const box = ref(),
 const scale = computed(() => p.zoom / 1000);
 const px = (t) => t * scale.value;
 const size = computed(() => Math.max(width.value, px(p.duration)));
-const style = (c) => ({
-  left: px(c.start) + "px",
+const style = (c, delta = 0) => ({
+  left: px(c.start + delta) + "px",
   width: Math.max(3, px(c.end - c.start)) + "px",
 });
 const tickStep = computed(() =>
@@ -126,15 +133,18 @@ function placeEditor() {
   const clip = track.querySelectorAll(".lane .clip:not(.ghost)")[index];
   const trackRect = track.getBoundingClientRect();
   const r = clip?.getBoundingClientRect();
-  const widthPx = Math.max(250, Math.min(360, trackRect.width - 16));
+  const widthPx = Math.max(250, Math.min(480, trackRect.width - 24));
   let left = r ? r.left + r.width / 2 - widthPx / 2 : trackRect.left + 8;
-  left = Math.max(trackRect.left + 8, Math.min(trackRect.right - widthPx - 8, left));
+  left = Math.max(
+    trackRect.left + 8,
+    Math.min(trackRect.right - widthPx - 8, left),
+  );
   left = Math.max(8, Math.min(innerWidth - widthPx - 8, left));
   const next = { left: left + "px", width: widthPx + "px" };
-  const above = r ? r.top - trackRect.top - 10 : 0;
+  const above = r ? r.top - 22 : 0;
   if (r && above >= 150) {
     next.bottom = innerHeight - r.top + 10 + "px";
-    next.maxHeight = Math.min(above, Math.max(120, innerHeight - 16)) + "px";
+    next.maxHeight = Math.min(above, Math.max(220, trackRect.height)) + "px";
   } else {
     next.top = trackRect.top + 8 + "px";
     next.maxHeight = Math.max(90, trackRect.height - 16) + "px";
@@ -150,7 +160,9 @@ onMounted(() => {
   });
   observer.observe(box.value);
   box.value.addEventListener("gesturestart", gestureStart, { passive: false });
-  box.value.addEventListener("gesturechange", gestureChange, { passive: false });
+  box.value.addEventListener("gesturechange", gestureChange, {
+    passive: false,
+  });
   box.value.addEventListener("gestureend", gestureEnd, { passive: false });
 });
 onUnmounted(() => {
@@ -164,7 +176,8 @@ watch([offset, () => p.peaks, scale, () => p.duration], draw, {
 });
 function reveal(t) {
   const x = px(t);
-  if (x < offset.value || x > offset.value + width.value - 15)
+  const margin = drag.value?.op === "seek" ? 0 : 15;
+  if (x < offset.value || x > offset.value + width.value - margin)
     box.value.scrollLeft = x - width.value * 0.2;
 }
 defineExpose({ reveal, zoomBy, setZoom });
@@ -242,16 +255,42 @@ function nearestBoundary(time, except) {
   }
   return best;
 }
+const highlighted = computed(() => {
+  const d = drag.value;
+  if (d?.op !== "range") return new Set(p.selection);
+  const ids = new Set();
+  if (d.start < d.end)
+    p.cues.forEach((cue, i) => {
+      if (cue.start < d.end && cue.end > d.start) ids.add(i);
+    });
+  return ids;
+});
 function down(e, c, op = "draw") {
-  if (e.button !== 0 || p.pending) return;
+  if (e.button !== 0 || p.pending || drag.value) return;
+  if (c && (e.metaKey || e.ctrlKey)) {
+    c = null;
+    op = "range";
+  }
+  e.preventDefault();
   document.activeElement.blur();
+  window.getSelection()?.removeAllRanges();
+  if (c && e.shiftKey) {
+    emit("extendSelection", c);
+    return;
+  }
   let t = at(e);
-  if (c) emit("select", c);
+  const group =
+    op === "move" &&
+    p.selection.length > 1 &&
+    highlighted.value.has(p.cues.indexOf(c))
+      ? new Set(p.selection)
+      : null;
+  if (!group && (c || op === "range")) emit("select", c);
   let prevEnd = 0,
     nextStart = p.duration;
   if (c) {
     const i = p.cues.indexOf(c);
-    if (i > 0) prevEnd = p.cues[i - 1].end;
+    for (let k = 0; k < i; k++) prevEnd = Math.max(prevEnd, p.cues[k].end);
     if (i >= 0 && i < p.cues.length - 1) nextStart = p.cues[i + 1].start;
   }
   if (op === "draw") t = nearestBoundary(t);
@@ -262,28 +301,44 @@ function down(e, c, op = "draw") {
     start: c?.start ?? t,
     end: c?.end ?? t,
     x: e.clientX,
+    group,
+    bounds: group && moveBounds(p.cues, group, p.duration),
+    delta: 0,
     prevEnd,
     nextStart,
   };
   e.currentTarget.setPointerCapture?.(e.pointerId);
+  if (op === "seek") emit("seek", t);
 }
 function move(e) {
   const d = drag.value;
   if (!d) return;
   let t = at(e);
   if (d.op === "seek") emit("seek", t);
-  if (d.op === "draw") {
-    t = nearestBoundary(t);
+  if (d.op === "draw" || d.op === "range") {
+    if (d.op === "draw") t = nearestBoundary(t);
     d.start = Math.min(d.t, t);
     d.end = Math.max(d.t, t);
   }
   if (d.op === "start") {
-    t = nearestBoundary(t, d.c);
+    t =
+      Math.abs(t - d.prevEnd) <= snapMs() ? d.prevEnd : nearestBoundary(t, d.c);
     d.start = Math.min(Math.max(t, d.prevEnd), d.end - 50);
   }
   if (d.op === "end") {
-    t = nearestBoundary(t, d.c);
+    t =
+      Math.abs(t - d.nextStart) <= snapMs()
+        ? d.nextStart
+        : nearestBoundary(t, d.c);
     d.end = Math.max(Math.min(t, d.nextStart), d.start + 50);
+  }
+  if (d.group) {
+    const { min, max } = d.bounds;
+    let delta = Math.max(min, Math.min(max, t - d.t));
+    if (delta < 0 && delta - min <= snapMs()) delta = min;
+    if (delta > 0 && max - delta <= snapMs()) delta = max;
+    d.delta = delta;
+    return;
   }
   if (d.op === "move") {
     const len = d.c.end - d.c.start;
@@ -302,10 +357,28 @@ function move(e) {
 function up(e) {
   const d = drag.value;
   if (!d) return;
+  if (d.group) {
+    const click = Math.abs(e.clientX - d.x) < 3;
+    if (!click) move(e);
+    drag.value = null;
+    if (click) {
+      emit("select", d.c);
+      emit("seek", at(e));
+    } else if (d.delta) emit("moveSelection", d.group, d.delta);
+    return;
+  }
+  if (d.op === "seek") emit("seek", at(e));
+  if ((d.op === "start" || d.op === "end") && Math.abs(e.clientX - d.x) >= 3)
+    move(e);
+  if (d.op === "range" && Math.abs(e.clientX - d.x) >= 3) {
+    move(e);
+    emit("selectRange", [...highlighted.value]);
+    drag.value = null;
+    return;
+  }
   drag.value = null;
-  if (d.op === "seek") return emit("seek", at(e));
+  if (d.op === "seek") return;
   if (Math.abs(e.clientX - d.x) < 3) {
-    if (d.c && d.op === "move") emit("edit", d.c);
     return emit("seek", at(e));
   }
   if (d.c && d.op === "move" && d.start === d.c.start && d.end === d.c.end)
@@ -339,11 +412,18 @@ function onScroll() {
   >
     <div
       class="rail"
+      :class="{ dragging: drag, drawing: tool === 'draw' }"
       :style="{ width: size + 'px' }"
+      @contextmenu.prevent="
+        !pending &&
+        !drag &&
+        emit('insertMenu', at($event), $event.clientX, $event.clientY)
+      "
       @pointerdown="down($event)"
       @pointermove="move"
       @pointerup="up"
       @pointercancel="drag = null"
+      @lostpointercapture="drag = null"
     >
       <div
         class="ruler"
@@ -360,17 +440,52 @@ function onScroll() {
       >
         {{ stamp(t).slice(t >= 3600000 ? 0 : 3, t % 1000 ? 12 : 8) }}
       </div>
-      <canvas ref="canvas"></canvas>
-      <div class="lane">
+      <canvas
+        ref="canvas"
+        @pointerdown.stop="
+          down(
+            $event,
+            null,
+            $event.shiftKey || tool === 'draw' ? 'draw' : 'seek',
+          )
+        "
+      ></canvas>
+      <div
+        class="lane"
+        @pointerdown.stop="
+          down(
+            $event,
+            null,
+            $event.shiftKey || tool === 'draw' ? 'draw' : 'range',
+          )
+        "
+      >
+        <div
+          v-if="drag?.op === 'range' && drag.start < drag.end"
+          class="marquee"
+          :style="style(drag)"
+        ></div>
         <div
           class="clip"
           v-for="(c, i) in cues"
           :key="i"
           :class="{
-            selected: c === selected,
+            selected:
+              highlighted.has(i) || (drag?.op !== 'range' && c === selected),
             bad: c.end > duration || c.end > cues[i + 1]?.start,
           }"
-          :style="style(drag?.c === c ? drag : c)"
+          :style="
+            drag?.group?.has(i)
+              ? style(c, drag.delta)
+              : style(drag?.c === c ? drag : c)
+          "
+          @dblclick.stop="
+            !pending &&
+            !$event.shiftKey &&
+            !$event.metaKey &&
+            !$event.ctrlKey &&
+            emit('edit', c)
+          "
           @pointerdown.stop="down($event, c, 'move')"
         >
           <i @pointerdown.stop="down($event, c, 'start')"></i

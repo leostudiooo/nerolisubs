@@ -79,3 +79,11 @@ export function editDraft(editor, action) {
   }
   return { editor: withGroups(editor, next) };
 }
+
+export function removeDraftGroups(editor, ids) {
+  const { draft, mode, joins } = editor;
+  const groups = draftGroups(draftModel(draft, mode).units, joins).filter(
+    (_, i) => !ids.has(i),
+  );
+  return withGroups({ ...editor, draft: serializeDraft(groups, mode) }, groups);
+}
