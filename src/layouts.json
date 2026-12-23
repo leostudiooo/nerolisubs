@@ -4,7 +4,6 @@
   "led": {
     "width": 1920,
     "height": 1080,
-    "stageWidth": 3200,
-    "stageHeight": 1520
+    "stageWidth": 2274
   }
 }

@@ -1,5 +1,5 @@
 import { ref, onMounted, onUnmounted, watch } from "vue";
-import { installed, part, lookup } from "./fonts";
+import { part, lookup } from "./fonts";
 import "./ui-font.css";
 
 const key = "nerolisubs.unified-ui";
@@ -8,7 +8,7 @@ const sheet = document.createElement("style");
 sheet.dataset.font = "ui";
 document.head.append(sheet);
 
-export function useUiFont() {
+export function useUiFont(characters) {
   const enabled = ref(false);
   let stop;
   onMounted(() => {
@@ -24,19 +24,13 @@ export function useUiFont() {
         } catch {}
         if (!on) return;
         let cancelled = false,
-          observer;
+          observer,
+          stopProject;
         cleanup(() => {
           cancelled = true;
           observer?.disconnect();
+          stopProject?.();
         });
-        if (
-          await installed([
-            "Noto Sans SC",
-            "Noto Sans SC Regular",
-            "NotoSansSC-Regular",
-          ])
-        )
-          return;
         const map = await lookup("ui", 0);
         if (cancelled) return;
         function include(text) {
@@ -58,6 +52,13 @@ export function useUiFont() {
           for (const el of node.querySelectorAll("[placeholder]"))
             include(el.placeholder || "");
         }
+        stopProject = watch(
+          characters,
+          (runs) => {
+            for (const chars of runs.values()) include(chars);
+          },
+          { immediate: true },
+        );
         scan(document.body);
         observer = new MutationObserver((records) => {
           for (const record of records) {

@@ -4,8 +4,7 @@
 }
 :root[data-unified-ui] {
   --ui-font:
-    "Noto Sans SC", "Neroli UI", "PingFang SC", "Microsoft YaHei", system-ui,
-    sans-serif;
+    "Neroli UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
 }
 .v-application,
 .v-application__wrap,

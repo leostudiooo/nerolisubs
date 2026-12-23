@@ -1,5 +1,5 @@
 import { backgroundCache } from "./background";
-import { fontCSS } from "./fonts";
+import { projectCharacters, projectFonts, stageFonts } from "./fonts";
 import template from "../generator/template.html?raw";
 function renderBlocks(frame, stageTarget, items, meta) {
   const doc = frame.contentDocument,
@@ -104,6 +104,7 @@ export async function createStage(
   frame.srcdoc = template.replace(
     "</head>",
     `<style>html, body, .stage {width:${stageWidth}px;height:${stageHeight}px}
+    ${stageFonts}
     </style></head>`,
   );
   (host || document.body).append(frame);
@@ -123,26 +124,44 @@ export async function createStage(
     stage.style.paddingTop = stageHeight * 0.08 + "px";
   }
   const brush = surface.getContext("2d");
+  let installed;
+  async function install(batch, current) {
+    const rules = await batch;
+    if (!current()) return false;
+    if (installed !== rules) {
+      const unchanged =
+        installed &&
+        rules.size === installed.size &&
+        [...rules].every((rule) => installed.has(rule));
+      if (!unchanged) {
+        installed = undefined;
+        style.textContent = [...rules].join("");
+        await Promise.all(
+          [...doc.fonts]
+            .filter((f) => f.family.includes("Neroli "))
+            .map((f) => f.load()),
+        );
+        if (!current()) return false;
+      }
+      installed = rules;
+    }
+    return true;
+  }
   return {
     frame,
-    async preview(ctx, items, meta, current, warn) {
+    async preview(ctx, items, meta, current, warn, batch) {
+      if (
+        !(await install(
+          batch ?? projectFonts(projectCharacters(items, meta)),
+          current,
+        ))
+      )
+        return;
       renderBlocks(frame, stage, items, meta);
-      const update = fontCSS(stage);
-      await draw(ctx, current, meta, warn);
-      const css = await update;
-      if (!current() || style.textContent === css) return;
-      style.textContent = css;
       await draw(ctx, current, meta, warn);
     },
     async prepare(items, meta) {
-      const target = doc.createElement("div");
-      renderBlocks(frame, target, items, meta);
-      style.textContent = await fontCSS(target);
-      await Promise.all(
-        [...doc.fonts]
-          .filter((f) => !["GalaSerif"].includes(f.family.replaceAll('"', "")))
-          .map((f) => f.load()),
-      );
+      await install(projectFonts(projectCharacters(items, meta)), () => true);
     },
     remove: () => frame.remove(),
     async paint(ctx, items, meta) {
