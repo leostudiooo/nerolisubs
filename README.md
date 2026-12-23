@@ -101,3 +101,9 @@ inspect 省略媒体字节。编辑 changes.json 后用 edit 合并，slides 整
 脚本和 MCP 适配器可直接使用 src/core.js 导出的 applyEdits(cues, batch)。nerolisubs help --json 的 operations 给出批处理参数。nerolisubs edit show.json new.json --ops ops.json 读取同一批操作，使用从 0 开始的序号和整数毫秒。每步读取上一步排序后的时间轴，整批成功才写入新工程。例如 ops.json 可写为
 
     [{"op":"retime","index":0,"start":0,"end":2500},{"op":"shift","ms":100}]
+
+### 共享编辑接口
+
+src/domain 中的 execute 接收 {cues,editor,meta} 和操作数组。命令行 edit --ops 也支持 draft、joinDraft、splitDraft、timeDraft 和批内 undo / redo。操作时间使用毫秒，工程 JSON 中 slides 使用秒。
+
+桌面适配器可从 Vue 根组件调用 readProject() 读取当前未保存内容及 id、revision。editProject({id,revision,operations}) 在同一事件循环内校验并提交，整批写入一条撤销记录。STALE_PROJECT 时须重新读取并核对目标，PROJECT_BUSY 时稍后重试。版本只在当前打开的会话有效。文件模式 CLI 不连接 GUI，MCP 传输层尚未接入。

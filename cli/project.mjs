@@ -1,4 +1,4 @@
-import { applyEdits } from "../src/core.js";
+import { execute, checkTimeline } from "../src/core.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { parse, serialize, body } from "../src/formats.js";
@@ -163,21 +163,18 @@ export function projectCommand(cmd, file, out, v) {
       throw Error("请提供非空操作数组");
     ops.push(...batch);
   }
-  if (ops.length) cues = applyEdits(cues, ops).cues;
-  let end = 0,
-    titleEnd = 0;
-  for (const c of cues) {
-    if (
-      c.start < 0 ||
-      c.end <= c.start ||
-      c.start < titleEnd ||
-      (c.type === "title" && c.start < end) ||
-      (c.type !== "blank" && !body(c).trim())
-    )
-      throw Error("请检查时间、标题重叠和空字幕");
-    end = Math.max(end, c.end);
-    if (c.type === "title") titleEnd = c.end;
-  }
+  if (ops.length) {
+    const result = execute({ cues, editor: p.editor }, ops, {
+      duration: Math.round(number(v.duration ?? 0) * 1000),
+    });
+    cues = result.cues;
+    p.editor = result.editor;
+  } else
+    checkTimeline(
+      cues,
+      Math.round(number(v.duration ?? 0) * 1000),
+      cmd === "init" || job,
+    );
   p.slides = JSON.parse(serialize(cues, "json", {}, 0)).slides;
   if (job) {
     if (!process.env.NEROLI_RENDER_PLAN) throw Error("请用桌面版主程序");

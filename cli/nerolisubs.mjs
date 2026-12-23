@@ -5,6 +5,7 @@ import { extname, basename, resolve, dirname } from "node:path";
 import { parse, serialize, body } from "../src/formats.js";
 import layouts from "../src/layouts.json" with { type: "json" };
 import { help, schema, example, print } from "./help.mjs";
+import { checkTimeline } from "../src/core.js";
 import { projectCommand } from "./project.mjs";
 function main() {
   const options = Object.fromEntries(
@@ -92,25 +93,8 @@ function main() {
     !["sc", "tc", "hc", "hk"].includes(fontVariant)
   )
     throw Error("无效的字形选项");
-  let overlaps = 0,
-    maxEnd = 0,
-    titleEnd = 0;
-  for (const [i, c] of cues.entries()) {
-    if (
-      (c.type !== "blank" && !body(c).trim()) ||
-      (duration && c.end > duration) ||
-      c.start < titleEnd ||
-      (c.type === "title" && c.start < maxEnd)
-    )
-      throw Error("第 " + (i + 1) + " 条为空、越界或标题重叠");
-    if (c.start < maxEnd) overlaps++;
-    if (c.type === "title") titleEnd = c.end;
-    maxEnd = Math.max(maxEnd, c.end);
-  }
-  if (command === "check")
-    return console.log(
-      JSON.stringify({ count: cues.length, overlaps, end: maxEnd / 1000 }),
-    );
+  const report = checkTimeline(cues, duration);
+  if (command === "check") return console.log(JSON.stringify(report));
   const title = meta.title || basename(file, extname(file));
   if (command === "render") {
     if (!process.env.NEROLI_RENDER_PLAN)

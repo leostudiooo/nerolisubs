@@ -40,7 +40,6 @@ import {
   stamp,
   ms,
   body,
-  pairs,
   pad,
 } from "./formats";
 const defaults = {
@@ -296,16 +295,9 @@ const joins = ref([]),
   anchor = ref(0),
   view = ref("time");
 const units = computed(() => manuscript(draft.value, mode.value));
-const groups = computed(() => {
-  const result = [];
-  units.value.forEach((text, i) => {
-    if (!i || !joins.value.includes(i)) result.push({ first: i, parts: [] });
-    result.at(-1).parts.push(text);
-  });
-  return result;
-});
+const groups = computed(() => draftGroups(units.value, joins.value));
 const rows = computed(() => groups.value.map((g) => g.parts.join("\n")));
-const draftLines = (g) => g.parts.flatMap((text) => pairs(text, mode.value));
+const draftLines = (g) => pairGroup(g, mode.value);
 const preview = computed(() => {
   if (pending.value && groups.value.length)
     return [{ type: "lyric", lines: draftLines(groups.value[0]) }];
@@ -387,7 +379,16 @@ function editDraft(e) {
   }
   draftSelection(e.target);
 }
-import { applyEdits, workingReport } from "./core.js";
+import {
+  applyEdits,
+  workingReport,
+  draftGroups,
+  draftLines as pairGroup,
+  execute,
+  checkpoint,
+  restore,
+  cap as applyLimit,
+} from "./core.js";
 function groupSelection(split) {
   const ids = chosen.value;
   if (!ids.length || view.value === "time" || pending.value) return;
@@ -395,17 +396,14 @@ function groupSelection(split) {
     return message("请选择相邻的多行");
   if (view.value === "稿") {
     const last = groups.value[ids.at(-1)];
-    save();
-    joins.value = split
-      ? joins.value.filter(
-          (j) =>
-            !ids.some(
-              (i) =>
-                j > groups.value[i].first &&
-                j < groups.value[i].first + groups.value[i].parts.length,
-            ),
-        )
-      : [...joins.value, ...ids.slice(1).map((i) => groups.value[i].first)];
+    if (
+      !runEdit({
+        op: split ? "splitDraft" : "joinDraft",
+        first: ids[0],
+        last: ids.at(-1),
+      })
+    )
+      return;
     const el = document.querySelector(".draft");
     if (el) {
       draftSelection(el);
@@ -466,45 +464,77 @@ function message(s) {
   toast.value = s;
   notice.value = true;
 }
-function snapshot() {
-  const { background, ...settings } = meta.value;
+function currentState() {
   return {
-    background,
-    json: JSON.stringify({
-      cues: cues.value,
+    cues: cues.value,
+    meta: meta.value,
+    editor: {
       draft: draft.value,
       joins: joins.value,
-      meta: settings,
       mode: mode.value,
       limit: limit.value,
-    }),
+    },
   };
 }
+import { liveProject } from "./domain/live.js";
+import { watch as observeProject } from "vue";
+const session = liveProject({
+  id:
+    globalThis.crypto.randomUUID?.() ??
+    Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
+  read: currentState,
+  busy: () =>
+    !!(busy.value || pending.value || introActive.value || fileBusy.value),
+  options: () => ({ duration: total.value, allowEmpty: true }),
+  commit(result) {
+    save();
+    cues.value = result.cues;
+    draft.value = result.editor.draft;
+    joins.value = result.editor.joins;
+    selected.value = null;
+    timelineFocus();
+  },
+});
+defineExpose({ readProject: session.snapshot, editProject: session.apply });
 function save() {
-  past.value.push(snapshot());
-  if (past.value.length > 80) past.value.shift();
-  future.value = [];
+  checkpoint(past.value, future.value, currentState());
+}
+function runEdit(action) {
+  try {
+    const result = execute(currentState(), [action], {
+      allowEmpty: true,
+      duration: total.value,
+    });
+    save();
+    cues.value = result.cues;
+    draft.value = result.editor.draft;
+    joins.value = result.editor.joins;
+    return true;
+  } catch (e) {
+    message(e.cause?.message || e.message);
+    return false;
+  }
 }
 function undo(from, to) {
   if (!from.length) return;
   pending.value = null;
-  to.push(snapshot());
-  const { background, json } = from.pop();
-  const data = JSON.parse(json);
-  if (background) data.meta.background = background;
-  cues.value = data.cues;
+  const {
+    cues: items,
+    editor: data,
+    meta: settings,
+  } = restore(from, to, currentState());
+  cues.value = items;
   draft.value = data.draft;
-  joins.value = data.joins || [];
+  joins.value = data.joins;
   timelineFocus();
-  meta.value = data.meta;
+  meta.value = settings;
   mode.value = data.mode;
   limit.value = data.limit;
   selected.value = null;
   editing.value = !draft.value;
 }
 function insert(c) {
-  cues.value.push(c);
-  cues.value.sort((a, b) => a.start - b.start);
+  if (!runEdit({ op: "insert", cue: c })) return;
   selected.value = c;
   nextTick(() =>
     document
@@ -514,27 +544,13 @@ function insert(c) {
 }
 function create(start, end, index = 0) {
   if (end - start < 50) return message("字幕至少需要 50 毫秒");
-  if (conflicts("lyric", start, end)) return message("请避开标题页和空白页");
-  save();
-  const lines = [...rows.value],
-    text = lines.splice(index, 1)[0];
-  const g = groups.value[index];
-  const contents = g ? draftLines(g) : [];
   timelineFocus();
-  if (text) {
-    const count = g.parts.length;
-    joins.value = joins.value.flatMap((j) =>
-      j < g.first ? [j] : j >= g.first + count ? [j - count] : [],
-    );
-    draft.value = lines.join("\n");
-  }
-  insert({
-    type: "lyric",
-    start,
-    end,
-    lines: text ? contents : [{ zh: "", en: "" }],
-  });
-  if (!text) {
+  if (groups.value[index]) {
+    const previous = new Set(cues.value);
+    if (!runEdit({ op: "timeDraft", start, end, index })) return;
+    selected.value = cues.value.find((c) => !previous.has(c));
+  } else {
+    insert({ type: "lyric", start, end, lines: [{ zh: "", en: "" }] });
     tab.value = "轴";
     nextTick(() => document.querySelector(".inspector textarea")?.focus());
   }
@@ -554,7 +570,6 @@ function insertPage(type, start = now.value) {
   const end = pageEnd(start);
   if (end <= start) return message("请把播放头移到空白时段");
   audio.pause();
-  save();
   timelineFocus();
   seek(start);
   tab.value = "轴";
@@ -570,15 +585,6 @@ function insertPage(type, start = now.value) {
         ?.focus(),
     );
 }
-function conflicts(type, start, end, except) {
-  return cues.value.some(
-    (c) =>
-      c !== except &&
-      (type !== "lyric" || c.type !== "lyric") &&
-      start < c.end &&
-      end > c.start,
-  );
-}
 function resize(c, start, end) {
   if (
     !Number.isFinite(start + end) ||
@@ -587,34 +593,24 @@ function resize(c, start, end) {
     end > duration.value
   )
     return message("请检查起止时间");
-  if (conflicts(c.type, start, end, c))
-    return message("标题页和空白页不能与其他内容重叠");
-  save();
-  Object.assign(c, { start, end, openEnd: false });
-  delete c.lrcUntil;
-  cues.value.sort((a, b) => a.start - b.start);
+  const old = new Set(cues.value);
+  if (!runEdit({ op: "retime", index: cues.value.indexOf(c), start, end }))
+    return;
+  if (selected.value === c)
+    selected.value = cues.value.find((c) => !old.has(c));
   if (view.value === "轴" && selected.value)
     pick(cues.value.indexOf(selected.value));
 }
 function remove() {
   if (selected.value) {
     timelineFocus();
-    save();
-    cues.value = cues.value.filter((c) => c !== selected.value);
+    if (!runEdit({ op: "remove", index: cues.value.indexOf(selected.value) }))
+      return;
     selected.value = null;
   }
 }
 function cap() {
-  limit.value = Math.min(60, Math.max(0.1, Number(limit.value) || 5));
-  for (const c of cues.value) {
-    if (c.openEnd && total.value > c.start) c.end = total.value;
-    if ("lrcUntil" in c)
-      c.end = Math.min(
-        c.lrcUntil ?? Infinity,
-        c.start + Math.round(limit.value * 1000),
-        total.value > c.start ? total.value : Infinity,
-      );
-  }
+  limit.value = applyLimit(cues.value, total.value, limit.value);
 }
 function seek(t) {
   now.value = Math.max(0, Math.min(t, duration.value));
@@ -1033,6 +1029,11 @@ async function download(ext, action) {
     message(e.message || String(e));
   }
 }
+observeProject(
+  [cues, draft, joins, mode, limit, meta, quality],
+  session.changed,
+  { deep: true, flush: "sync" },
+);
 function finish(at) {
   if (introActive.value) return;
   if (!pending.value) return;
