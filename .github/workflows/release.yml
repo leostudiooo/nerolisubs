@@ -50,7 +50,10 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          app="src-tauri/target/release/bundle/macos/NeroliSubs.app"
+          mount_dir="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" src-tauri/target/release/bundle/dmg/*.dmg
+          trap 'hdiutil detach "$mount_dir"' EXIT
+          app="$mount_dir/NeroliSubs.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app" 2>&1 | grep -Fx 'Signature=adhoc'
       - name: Verify version and collect installer
