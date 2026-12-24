@@ -1,5 +1,7 @@
 # NeroliSubs
 
+发布流程说明见私有仓库的 [CI/CD Pipeline 文档](https://github.com/leostudiooo/build-runner/blob/main/CI-CD.md)。需要仓库访问权限才能打开。
+
 为音乐演出制作侧屏歌词视频的打轴工具，支持波形编辑、JK 交替打轴、双语字幕和无头格式转换。桌面版使用 Tauri，网页版使用 Vue 和 Vuetify。
 
 在仓库根目录运行 `pnpm install` 和 `pnpm dev`，打开 http://localhost:5178 。桌面开发用 `pnpm tauri dev`，macOS 打包用 `pnpm tauri build --bundles app`，需要 Rust 和 Xcode 命令行工具。
@@ -64,7 +66,7 @@ Cloudflare Workers 静态资源目录为 `dist`，构建命令为 `bun run build
 
 运行 `pnpm tauri build` 时优先读取 GitHub Actions 当前标签，本地读取指向 HEAD 的版本标签。支持 `v1.2.3`、`1.2.3` 和 `v1.2.3-beta.1`。没有标签时沿用 Tauri 配置版本。
 
-推送版本标签触发六个独立构建，Windows 使用 NSIS，macOS 使用 DMG，Linux 使用 DEB，每个平台各有 x86_64 和 aarch64 版本。全部成功后发布 GitHub Release。带预发布后缀的版本标记为预发布。当前工作流未配置代码签名或公证。
+推送版本标签触发六个独立构建，Windows 使用 NSIS，macOS 使用 DMG，Linux 使用 DEB，每个平台各有 x86_64 和 aarch64 版本。全部成功后发布 GitHub Release。带预发布后缀的版本标记为预发布。macOS 应用使用 Ad-hoc 临时签名，构建时会校验签名。应用未经 Apple 公证，首次打开时 macOS 可能会拦截。
 
 横屏标题和字幕从画面顶部 8% 开始，超出上半屏时预览提示，保留字号和完整排版。顶栏「背景」支持 JPEG、PNG 和 WebP，可调整位置和亮度。关闭「背景蒙版」可同时移除顶部渐暗和渐进模糊。项目 JSON 内嵌图片和设置，桌面命令行 render 读取同一份项目。
 
