@@ -15,7 +15,6 @@ jobs:
       matrix:
         include:
           - {runner: macos-15-intel, os: macos, arch: x86_64, bundle: dmg, ext: dmg}
-          - {runner: macos-15, os: macos, arch: aarch64, bundle: dmg, ext: dmg}
           - {runner: ubuntu-24.04, os: linux, arch: x86_64, bundle: deb, ext: deb}
           - {runner: ubuntu-24.04-arm, os: linux, arch: aarch64, bundle: deb, ext: deb}
           - {runner: windows-latest, os: windows, arch: x86_64, bundle: nsis, ext: exe}
@@ -47,6 +46,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm tauri build --bundles ${{ matrix.bundle }}
+      - name: Verify macOS ad-hoc signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app="src-tauri/target/release/bundle/macos/NeroliSubs.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=4 "$app" 2>&1 | grep -Fx 'Signature=adhoc'
       - name: Verify version and collect installer
         shell: bash
         run: |
@@ -60,23 +66,3 @@ jobs:
           name: installer-${{ matrix.os }}-${{ matrix.arch }}
           path: artifacts/*
           if-no-files-found: error
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: installer-*
-          merge-multiple: true
-          path: artifacts
-      - name: Publish all six installers
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          test "$(find artifacts -type f | wc -l)" -eq 6
-          args=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --generate-notes --title "NeroliSubs ${GITHUB_REF_NAME#v}" "${args[@]}"
