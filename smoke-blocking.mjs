@@ -12,6 +12,7 @@ try {
   const gate = new Promise((resolve) => {
     resume = resolve;
   });
+  await p.route("**/ffmpeg-core.wasm", (route) => route.abort());
   await p.route("**/qc-*.wasm.bin", async (route) => {
     await gate;
     await route.continue();

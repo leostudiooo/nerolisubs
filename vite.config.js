@@ -10,6 +10,8 @@ import { createHash } from "node:crypto";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 export default defineConfig({
+  // Keep the module worker next to the FFmpeg wrapper in dev.
+  optimizeDeps: { exclude: ["@ffmpeg/ffmpeg"] },
   plugins: [
     vue(),
     {

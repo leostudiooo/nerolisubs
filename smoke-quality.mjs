@@ -1,3 +1,4 @@
+import { checkAudioDrop } from "./smoke-audio-drop.mjs";
 import { unpackProject } from "./src/archive.js";
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -198,6 +199,7 @@ try {
       /仍需人工处理/,
     );
     console.log("Report restored and source replaced");
+    await checkAudioDrop(b, p.url(), wav);
   }
 } finally {
   await b.close();

@@ -2,6 +2,7 @@ import { cachedWaveform } from "./archive.js";
 import { projectWaveform } from "./waveform.js";
 import { checkSourceAudioSize, checkAudioSpan } from "./domain/audioLimits.js";
 import { FFmpeg } from "@ffmpeg/ffmpeg";
+import { loadEngine } from "./ffmpeg-engine.js";
 import core from "@ffmpeg/core?url";
 import { QC_STANDARD, QC_BASIS } from "./domain/quality.js";
 const HEAD_SILENCE_LIMIT = 0.5;
@@ -49,15 +50,9 @@ export async function inspect(
   signal.addEventListener("abort", stop);
   try {
     progress(2, repair || encodeOnly ? "加载转码引擎" : "加载质检引擎");
-    const response = await fetch("/qc-0.13.0.wasm.bin", { signal });
-    if (!response.ok) throw Error("FFmpeg download failed");
-    const binary = await new Response(
-      response.body.pipeThrough(new DecompressionStream("gzip")),
-    ).arrayBuffer();
+    const binary = await loadEngine(signal);
     signal.throwIfAborted();
-    wasmURL = URL.createObjectURL(
-      new Blob([binary], { type: "application/wasm" }),
-    );
+    wasmURL = URL.createObjectURL(binary);
     const config = { coreURL: new URL(core, location.href).href, wasmURL };
     await ff.load(config);
     progress(10, "读取音频");

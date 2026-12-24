@@ -1009,7 +1009,7 @@ function embed(file) {
     reader.readAsDataURL(file);
   });
 }
-async function files(list, nativeOpen = false) {
+async function files(list, { nativeOpen = false, dropped = false } = {}) {
   over.value = false;
   const batch = Array.from(list);
   if (!nativeOpen) input.value.value = "";
@@ -1071,6 +1071,17 @@ async function files(list, nativeOpen = false) {
       if (!text.trim() || text.includes("\0"))
         throw Error("请使用非空 UTF-8 文本");
       docs.push({ file, text, ext });
+    }
+
+    let newProject = false;
+    if (dropped && sound && !docs.length && mediaFile) {
+      const action = await askDecision(sound.name);
+      if (action === "cancel") return;
+      newProject = action === "new";
+      if (newProject) {
+        finish();
+        if (!(await allowReplacement())) return;
+      }
     }
 
     let prepared, report;
@@ -1204,7 +1215,8 @@ async function files(list, nativeOpen = false) {
       }
     }
     if (opening && docs.length === 1 && !sound) savedState = snapshot();
-    if (sound) processAudio(sound, previousDuration);
+    if (sound)
+      processAudio(sound, newProject ? 0 : previousDuration, newProject);
     return true;
   } catch (e) {
     message(source + "：" + (e.message || String(e)));
@@ -1269,6 +1281,24 @@ function alignCues(list, offset) {
 }
 function commitReady() {
   if (!job?.ready || !audio.paused || playing.value) return;
+  // Keep the current project intact until the new audio is ready.
+  if (job.newProject) {
+    clearAudio();
+    nativeDocument = false;
+    meta.value = { ...defaults };
+    cues.value = [];
+    draft.value = "";
+    joins.value = [];
+    mode.value = "auto";
+    limit.value = 5;
+    past.value = [];
+    future.value = [];
+    editingCue.value = null;
+    editing.value = true;
+    tab.value = "稿";
+    timelineFocus();
+    selectRow("稿", -1);
+  }
   const { ready, report, previousDuration, preview } = job;
   const offset =
     preview && report.fixed ? Math.round(report.trimStart * 1000) : 0;
@@ -1303,8 +1333,12 @@ async function probeAudio(file) {
     probeOnly: true,
   });
 }
-async function processAudio(file, previousDuration) {
-  const task = (job = { controller: new AbortController(), previousDuration });
+async function processAudio(file, previousDuration, newProject) {
+  const task = (job = {
+    controller: new AbortController(),
+    previousDuration,
+    newProject,
+  });
   const { signal } = task.controller;
   blockEditor("正在质检");
   checkingFile.value = "正在质检";
@@ -1348,7 +1382,7 @@ async function processAudio(file, previousDuration) {
     signal.throwIfAborted();
     const repair = report.items.some((i) => i.level === 1);
     encoding = true;
-    audioBlock.value = mediaFile ? "" : "正在准备音频";
+    audioBlock.value = mediaFile && !newProject ? "" : "正在准备音频";
     publishPreview();
     qcProgress.value = 0;
     checkingFile.value = "转码 AAC";
@@ -1478,16 +1512,19 @@ function snapshot() {
 }
 let savedState = snapshot();
 const decision = shallowRef(null);
+function askDecision(audioName = "") {
+  return new Promise((resolve) => {
+    decision.value = { resolve, audioName };
+  });
+}
 function choose(value) {
-  decision.value?.(value);
+  decision.value?.resolve(value);
   decision.value = null;
 }
 async function allowReplacement() {
   if (snapshot() === savedState && !job) return true;
   audio.pause();
-  const choice = await new Promise((resolve) => {
-    decision.value = resolve;
-  });
+  const choice = await askDecision();
   if (choice === "discard") return true;
   if (choice !== "save") return false;
   return (
@@ -1525,7 +1562,7 @@ async function acceptNativeProject(bytes, invoke) {
         new Uint8Array(bytes)[0] === 80 ? "project.nsubs" : "project.json",
       ),
     ],
-    true,
+    { nativeOpen: true },
   );
   if (loaded) {
     await invoke("accept_project");
@@ -1889,7 +1926,7 @@ onUnmounted(() => {
       over = !audioBlock && $event.dataTransfer.types.includes('Files')
     "
     @dragleave="!$event.relatedTarget && (over = false)"
-    @drop.prevent="files($event.dataTransfer.files)"
+    @drop.prevent="files($event.dataTransfer.files, { dropped: true })"
   >
     <input
       hidden
@@ -2509,12 +2546,29 @@ onUnmounted(() => {
       persistent
       no-click-animation
       :transition="false"
-      max-width="400"
-      aria-labelledby="unsaved-title"
+      :max-width="decision.audioName ? 460 : 400"
+      :aria-labelledby="decision.audioName ? 'audio-choice' : 'unsaved-title'"
       @drop.prevent
       @dragover.prevent
     >
-      <v-card class="sheet">
+      <v-card v-if="decision.audioName" class="sheet">
+        <h3 id="audio-choice">如何导入这段音频？</h3>
+        <p style="overflow-wrap: anywhere">{{ decision.audioName }}</p>
+        <p>替换音频会保留当前文稿和时间轴。新建工程会从空白时间轴开始。</p>
+        <div
+          style="
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            justify-content: flex-end;
+          "
+        >
+          <v-btn variant="text" @click="choose('cancel')">取消</v-btn>
+          <v-btn variant="tonal" @click="choose('new')">新建工程</v-btn>
+          <v-btn color="primary" @click="choose('replace')">替换音频</v-btn>
+        </div>
+      </v-card>
+      <v-card v-else class="sheet">
         <h3 id="unsaved-title">
           {{
             checkingFile
