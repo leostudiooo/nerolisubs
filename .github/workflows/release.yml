@@ -55,7 +55,7 @@ jobs:
           export MACOSX_DEPLOYMENT_TARGET=11.0
           triple=${TARGET//-/_}
           echo '#!/bin/bash' > "$RUNNER_TEMP/apple-cc"
-          echo 'exec clang-19 -target "$TARGET" -isysroot "$SDKROOT" -fuse-ld=/usr/bin/ld64.lld-19 "$@"' >> "$RUNNER_TEMP/apple-cc"
+          echo 'exec clang-19 -target "$TARGET" -isysroot "$SDKROOT" -fuse-ld=/usr/bin/ld64.lld-19 -Wl,-platform_version,macos,11.0,26.1 "$@"' >> "$RUNNER_TEMP/apple-cc"
           chmod +x "$RUNNER_TEMP/apple-cc"
           export "CARGO_TARGET_${triple^^}_LINKER=$RUNNER_TEMP/apple-cc"
           export "CC_$triple=clang-19" "AR_$triple=llvm-ar-19"
