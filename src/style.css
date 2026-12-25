@@ -72,9 +72,6 @@ strong {
   flex: none;
 }
 .filename {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
   color: var(--dim);
   white-space: nowrap;
   max-width: 35vw;

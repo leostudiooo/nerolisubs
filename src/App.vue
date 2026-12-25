@@ -1215,7 +1215,7 @@ async function files(list, { nativeOpen = false, dropped = false } = {}) {
         selectRow("稿", 0);
       }
     }
-    if (opening && docs.length === 1 && !sound) savedState = snapshot();
+    if (opening && docs.length === 1 && !sound) savedState.value = snapshot();
     if (sound)
       processAudio(sound, newProject ? 0 : previousDuration, newProject);
     return true;
@@ -1511,9 +1511,11 @@ function snapshot() {
     mediaIds.get(mediaFile),
   ]);
 }
-let savedState = snapshot();
+const savedState = ref(snapshot());
 const decision = shallowRef(null);
-const unsaved = computed(() => snapshot() !== savedState);
+const unsaved = computed(
+  () => !introActive.value && snapshot() !== savedState.value,
+);
 function askDecision(audioName = "") {
   return new Promise((resolve) => {
     decision.value = { resolve, audioName };
@@ -1524,14 +1526,14 @@ function choose(value) {
   decision.value = null;
 }
 async function allowReplacement() {
-  if (snapshot() === savedState && !job) return true;
+  if (snapshot() === savedState.value && !job) return true;
   audio.pause();
   const choice = await askDecision();
   if (choice === "discard") return true;
   if (choice !== "save") return false;
   return (
     (await download("nsubs", desktop ? "save" : undefined, true)) &&
-    savedState === snapshot()
+    savedState.value === snapshot()
   );
 }
 let exiting = false;
@@ -1698,7 +1700,7 @@ async function download(format, action, replacing = false) {
       });
       if (saved) {
         nativeDocument = true;
-        savedState = baseline;
+        savedState.value = baseline;
         message("工程已保存");
       }
       return saved;
@@ -1712,7 +1714,7 @@ async function download(format, action, replacing = false) {
     a.download = (meta.value.title || "字幕") + "." + format;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    if (archive) savedState = baseline;
+    if (archive) savedState.value = baseline;
     modal.value = "";
     return true;
   } catch (e) {
@@ -1886,7 +1888,7 @@ function release(e) {
   if (pending.value?.key === e.code) finish();
 }
 function leave(e) {
-  if (exiting || (!job && snapshot() === savedState)) return;
+  if (exiting || (!job && snapshot() === savedState.value)) return;
   e.preventDefault();
   e.returnValue = true;
 }
@@ -2061,16 +2063,18 @@ onUnmounted(() => {
         /></v-btn>
 
         <span
-          v-if="name || meta.title"
+          v-if="name || meta.title || unsaved"
           class="filename"
-          :title="name || meta.title"
-          >{{ name || meta.title
-          }}<i
-            v-if="unsaved"
-            class="unsaved-dot"
-            aria-label="未保存"
-            title="未保存"
-        /></span>
+          :title="name || meta.title || '未命名工程'"
+          >{{ name || meta.title || "未命名工程" }}</span
+        >
+        <i
+          v-if="unsaved"
+          class="unsaved-dot"
+          role="img"
+          aria-label="未保存"
+          title="未保存"
+        />
       </div>
       <div class="layout-bar">
         <select

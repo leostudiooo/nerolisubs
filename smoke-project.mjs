@@ -75,16 +75,20 @@ try {
   );
   await p.goto(process.env.NEROLI_URL || "http://localhost:5289");
   const editor = p.locator("textarea.draft");
-  await editor.fill("快捷键测试");
+  const dot = p.locator(".unsaved-dot");
+  assert.equal(await dot.count(), 0);
   for (const key of ["Control+s", "Meta+s"]) {
+    await editor.fill(key + "快捷键测试");
+    await dot.waitFor();
     const pending = p.waitForEvent("download");
     await p.keyboard.press(key);
     const archive = await pending;
     assert.match(archive.suggestedFilename(), /\.nsubs$/);
     assert.equal(
       unpackProject(readFileSync(await archive.path())).editor.draft,
-      "快捷键测试",
+      key + "快捷键测试",
     );
+    await dot.waitFor({ state: "detached" });
   }
   const captured = (options) =>
     p.evaluate(

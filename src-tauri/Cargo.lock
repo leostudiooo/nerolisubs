@@ -1965,7 +1965,7 @@ dependencies = [
 
 [[package]]
 name = "nerolisubs"
-version = "0.0.1"
+version = "0.0.3"
 dependencies = [
  "objc2",
  "objc2-app-kit",
