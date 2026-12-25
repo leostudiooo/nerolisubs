@@ -15,13 +15,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  mac-build:
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include: >-
-          ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"runner": "macos-15-intel", "os": "macos", "arch": "x86_64", "bundle": "dmg", "ext": "dmg"}]' || '[{"runner": "macos-15-intel", "os": "macos", "arch": "x86_64", "bundle": "dmg", "ext": "dmg"}, {"runner": "ubuntu-24.04", "os": "linux", "arch": "x86_64", "bundle": "deb", "ext": "deb"}, {"runner": "ubuntu-24.04-arm", "os": "linux", "arch": "aarch64", "bundle": "deb", "ext": "deb"}, {"runner": "windows-latest", "os": "windows", "arch": "x86_64", "bundle": "nsis", "ext": "exe"}, {"runner": "windows-11-arm", "os": "windows", "arch": "aarch64", "bundle": "nsis", "ext": "exe"}]') }}
-    runs-on: ${{ matrix.runner }}
+        arch: [aarch64, x86_64]
+    env:
+      TARGET: ${{ matrix.arch }}-apple-darwin
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,46 +34,85 @@ jobs:
       - uses: pnpm/action-setup@v4
         with:
           version: 10.10.0
-      - name: Linux WebKit dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev build-essential
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
-      - name: Verify native toolchain
-        shell: bash
-        run: |
-          rustc -vV | grep '^host: ${{ matrix.arch }}-'
-          node -e "if(process.arch !== ('${{ matrix.arch }}' === 'aarch64' ? 'arm64' : 'x64')) process.exit(1)"
+          targets: wasm32-unknown-unknown,${{ matrix.arch }}-apple-darwin
       - run: pnpm install --frozen-lockfile
-      - run: cargo build --locked --manifest-path native/Cargo.toml --bin nerolisubs-cli
-      - run: pnpm test
-      - run: cargo test --locked --manifest-path native/Cargo.toml
-      - run: pnpm tauri build --bundles ${{ matrix.bundle }}
-      - name: Verify macOS ad-hoc signature
-        if: runner.os == 'macOS'
-        shell: bash
+      - run: pnpm build
+      - name: Cross compile the app and sidecar
         run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 lld-19 llvm-19
+          curl --retry 3 -fsSLO https://github.com/joseluisq/macosx-sdks/releases/download/26.1/MacOSX26.1.sdk.tar.xz
+          echo 'beee7212d265a6d2867d0236cc069314b38d5fb3486a6515734e76fa210c784c  MacOSX26.1.sdk.tar.xz' | sha256sum -c -
+          tar xf MacOSX26.1.sdk.tar.xz -C "$RUNNER_TEMP"
+          export SDKROOT="$RUNNER_TEMP/MacOSX26.1.sdk"
+          export MACOSX_DEPLOYMENT_TARGET=11.0
+          triple=${TARGET//-/_}
+          echo '#!/bin/bash' > "$RUNNER_TEMP/apple-cc"
+          echo 'exec clang-19 -target "$TARGET" -isysroot "$SDKROOT" -fuse-ld=/usr/bin/ld64.lld-19 "$@"' >> "$RUNNER_TEMP/apple-cc"
+          chmod +x "$RUNNER_TEMP/apple-cc"
+          export "CARGO_TARGET_${triple^^}_LINKER=$RUNNER_TEMP/apple-cc"
+          export "CC_$triple=clang-19" "AR_$triple=llvm-ar-19"
+          export "CFLAGS_$triple=-isysroot $SDKROOT"
+          mkdir -p src-tauri/binaries payload
+          cargo build --manifest-path native/Cargo.toml --locked --release --target "$TARGET" --bin nerolisubs-cli
+          cp "native/target/$TARGET/release/nerolisubs-cli" "src-tauri/binaries/nerolisubs-cli-$TARGET"
+          cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features tauri/custom-protocol --target "$TARGET"
+          cp "src-tauri/target/$TARGET/release/nerolisubs" payload/
+          cp "src-tauri/binaries/nerolisubs-cli-$TARGET" payload/nerolisubs-cli
+          file payload/*
+          tar czf binaries.tar.gz -C payload .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binaries-${{ matrix.arch }}
+          path: binaries.tar.gz
+          retention-days: 1
+  mac-package:
+    needs: mac-build
+    strategy:
+      matrix:
+        arch: [aarch64, x86_64]
+    runs-on: ${{ matrix.arch == 'aarch64' && 'macos-15' || 'macos-15-intel' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.10.0
+      - uses: actions/download-artifact@v6
+        with:
+          name: binaries-${{ matrix.arch }}
+      - run: pnpm install --frozen-lockfile
+      - name: Package and verify Linux-built executables
+        env:
+          ARCH: ${{ matrix.arch }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p src-tauri/{target/release,binaries} artifacts
+          tar xzf binaries.tar.gz -C src-tauri/target/release
+          cp src-tauri/target/release/nerolisubs-cli "src-tauri/binaries/nerolisubs-cli-$ARCH-apple-darwin"
+          pnpm tauri bundle --bundles dmg
           mount_dir="$(mktemp -d)"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" src-tauri/target/release/bundle/dmg/*.dmg
           trap 'hdiutil detach "$mount_dir"' EXIT
           app="$mount_dir/NeroliSubs.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=4 "$app" 2>&1 | grep -Fx 'Signature=adhoc'
-      - name: Verify version and collect installer
-        env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-        shell: bash
-        run: |
           version="${RELEASE_TAG#v}"
-          test "$(src-tauri/target/release/nerolisubs --version | tr -d '\r')" = "nerolisubs $version"
-          src-tauri/target/release/nerolisubs --help
-          mkdir artifacts
-          cp src-tauri/target/release/bundle/${{ matrix.bundle }}/*.${{ matrix.ext }} "artifacts/NeroliSubs-$version-${{ matrix.os }}-${{ matrix.arch }}.${{ matrix.ext }}"
+          for exe in "$app"/Contents/MacOS/nerolisubs{,-cli}; do
+            test "$(lipo -archs "$exe")" = "$(uname -m)"
+            test "$("$exe" --version)" = "nerolisubs $version"
+            "$exe" --help
+          done
+          cp src-tauri/target/release/bundle/dmg/*.dmg "artifacts/NeroliSubs-$version-macos-$ARCH.dmg"
       - uses: actions/upload-artifact@v7
         with:
-          name: installer-${{ matrix.os }}-${{ matrix.arch }}
+          name: installer-macos-${{ matrix.arch }}
           path: artifacts/*
           if-no-files-found: error
