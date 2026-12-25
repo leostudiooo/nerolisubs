@@ -40,7 +40,6 @@ try {
     await p.locator(".sheet .times button").click();
     await p.locator(".sheet").waitFor({ state: "hidden" });
   };
-  await btn("帮助").click();
   await btn("下载桌面版").waitFor();
   assert.equal(hits, 0);
   await btn("下载桌面版").click();
@@ -51,8 +50,7 @@ try {
   );
   await close();
   await p.setViewportSize({ width: 920, height: 740 });
-  assert.equal(await btn("下载桌面版").count(), 0);
-  await btn("帮助").click();
+  assert.ok(await btn("下载桌面版").isVisible());
   await btn("下载桌面版").click();
   await p.getByText("NeroliSubs 1.3.0").waitFor();
   const links = await p

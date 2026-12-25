@@ -259,9 +259,8 @@ try {
   assert.equal(await preview(), "第一句");
   await page.locator('[title="语言与设置"]').click();
   await page.getByText("完成", { exact: true }).click();
-  await page.getByText("导出", { exact: true }).click();
   const promise = page.waitForEvent("download");
-  await page.getByText("NeroliSubs 工程").click();
+  await page.getByText("保存工程").click();
   await (await promise).saveAs(dir + "/sample.nsubs");
   const data = unpackProject(fs.readFileSync(dir + "/sample.nsubs"));
   assert.equal(data.slides[0].end, data.slides[1].start);

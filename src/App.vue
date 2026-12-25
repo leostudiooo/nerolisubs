@@ -12,6 +12,7 @@ import {
   CircleAlert,
   AudioLines,
   Download,
+  Save,
   MonitorDown,
   Settings2,
   Play,
@@ -1512,6 +1513,7 @@ function snapshot() {
 }
 let savedState = snapshot();
 const decision = shallowRef(null);
+const unsaved = computed(() => snapshot() !== savedState);
 function askDecision(audioName = "") {
   return new Promise((resolve) => {
     decision.value = { resolve, audioName };
@@ -1604,16 +1606,45 @@ function listenNative(event, handler) {
         .catch(() => {});
     });
 }
+const fileBlocked = computed(
+  () =>
+    busy.value ||
+    fileBusy.value ||
+    !!checkingFile.value ||
+    rendering.value !== null,
+);
+function saveShortcut(e) {
+  if (
+    e.code !== "KeyS" ||
+    !(e.ctrlKey || e.metaKey) ||
+    e.altKey ||
+    (e.shiftKey && !desktop)
+  )
+    return;
+  e.preventDefault();
+  if (
+    e.repeat ||
+    e.isComposing ||
+    decision.value ||
+    audioBlock.value ||
+    introActive.value ||
+    modal.value ||
+    fileBlocked.value
+  )
+    return;
+  fileMenu.value = addMenu.value = qcOpen.value = false;
+  fileAction(e.shiftKey ? "as" : "save");
+}
 async function fileAction(action) {
   if (job) return message("请等待音频处理完成");
   if (fileBusy.value || busy.value || rendering.value !== null) return;
   modal.value = "";
-  const invoke = window.__TAURI_INTERNALS__.invoke;
+  const invoke = window.__TAURI_INTERNALS__?.invoke;
   fileBusy.value = true;
   try {
     if (action === "open")
       await acceptNativeProject(await invoke("open_project"), invoke);
-    else await download("nsubs", action);
+    else await download("nsubs", desktop ? action : undefined);
   } catch (e) {
     message(String(e));
   } finally {
@@ -1707,6 +1738,7 @@ function finish(at) {
 }
 const modifier = /Mac/.test(navigator.platform) ? "⌘" : "Ctrl+";
 function key(e) {
+  if (e.defaultPrevented && e.code === "KeyS") return;
   if ((e.metaKey || e.ctrlKey) && e.code === "KeyA") {
     if (e.target?.matches?.("input,textarea") || e.target?.isContentEditable)
       return;
@@ -1757,12 +1789,7 @@ function key(e) {
   // Let the menu consume navigation keys without also moving the playhead.
   if (e.target?.closest?.(".qc-popup")) return;
   if (fileMenu.value || addMenu.value || e.target?.closest?.(".command-list")) {
-    if (
-      !desktop ||
-      !(e.metaKey || e.ctrlKey) ||
-      !["KeyO", "KeyS"].includes(e.code)
-    )
-      return;
+    if (!desktop || !(e.metaKey || e.ctrlKey) || e.code !== "KeyO") return;
     fileMenu.value = addMenu.value = false;
   }
   if (
@@ -1770,11 +1797,10 @@ function key(e) {
     !introActive.value &&
     !modal.value &&
     (e.metaKey || e.ctrlKey) &&
-    ["KeyO", "KeyS"].includes(e.code)
+    e.code === "KeyO"
   ) {
     e.preventDefault();
-    if (!e.repeat)
-      fileAction(e.code === "KeyO" ? "open" : e.shiftKey ? "as" : "save");
+    if (!e.repeat) fileAction("open");
     return;
   }
   if (introActive.value) {
@@ -1878,6 +1904,7 @@ function trackPointer(event) {
 }
 onMounted(() => {
   Object.entries(events).forEach(([k, f]) => window.addEventListener(k, f));
+  window.addEventListener("keydown", saveShortcut, true);
   window.addEventListener("pointermove", trackPointer);
   window.addEventListener("pointerup", stopResize);
   if (desktop) {
@@ -1913,6 +1940,7 @@ onUnmounted(() => {
   audio.pause();
   URL.revokeObjectURL(audio.src);
   Object.entries(events).forEach(([k, f]) => window.removeEventListener(k, f));
+  window.removeEventListener("keydown", saveShortcut, true);
   window.removeEventListener("pointermove", trackPointer);
   window.removeEventListener("pointerup", stopResize);
   window.removeEventListener("focus", requestExternalProject);
@@ -1988,9 +2016,7 @@ onUnmounted(() => {
                 ]"
                 :key="entry[0]"
                 :title="entry[1]"
-                :disabled="
-                  busy || fileBusy || !!checkingFile || rendering !== null
-                "
+                :disabled="fileBlocked"
                 @click="fileAction(entry[0])"
               >
                 <template #append>{{ entry[2] }}</template>
@@ -2013,6 +2039,16 @@ onUnmounted(() => {
             >
           </v-list>
         </v-menu>
+        <v-btn
+          v-if="!desktop"
+          class="desktop-download"
+          variant="tonal"
+          color="primary"
+          aria-label="下载桌面版"
+          title="下载桌面版"
+          @click="modal = '下载桌面版'"
+          ><MonitorDown /><span>下载桌面版</span></v-btn
+        >
         <v-btn icon title="帮助" aria-label="帮助" @click="modal = '帮助'"
           ><CircleHelp /><i v-if="update || agent.info" class="update-dot"
         /></v-btn>
@@ -2028,8 +2064,13 @@ onUnmounted(() => {
           v-if="name || meta.title"
           class="filename"
           :title="name || meta.title"
-          >{{ name || meta.title }}</span
-        >
+          >{{ name || meta.title
+          }}<i
+            v-if="unsaved"
+            class="unsaved-dot"
+            aria-label="未保存"
+            title="未保存"
+        /></span>
       </div>
       <div class="layout-bar">
         <select
@@ -2147,12 +2188,19 @@ onUnmounted(() => {
           </v-card>
         </v-menu>
         <v-btn
+          variant="tonal"
+          aria-label="保存工程"
+          :title="'保存工程 (' + modifier + 'S)'"
+          aria-keyshortcuts="Control+S Meta+S"
+          :disabled="fileBlocked"
+          @click="fileAction('save')"
+          ><Save /><span>保存工程</span></v-btn
+        >
+        <v-btn
           variant="flat"
           color="primary"
           aria-label="导出"
-          :disabled="
-            busy || !!checkingFile || (!cues.length && !draft && !name)
-          "
+          :disabled="fileBlocked || (!cues.length && !draft && !name)"
           @click="modal = '导出'"
           ><Download /><span>导出</span></v-btn
         >
@@ -2773,9 +2821,6 @@ onUnmounted(() => {
           <v-btn @click="modal = '快捷键'">快捷键</v-btn>
           <v-btn @click="modal = '关于'">关于 NeroliSubs</v-btn>
           <v-btn @click="openGitHub()">GitHub ↗</v-btn>
-          <v-btn v-if="!desktop" @click="modal = '下载桌面版'"
-            ><MonitorDown />下载桌面版</v-btn
-          >
           <v-btn v-if="agent.web" @click="modal = '连接 WebMCP'">{{
             agent.info ? "WebMCP 已开启" : "连接 WebMCP"
           }}</v-btn>
@@ -2901,6 +2946,9 @@ onUnmounted(() => {
               modifier
             }}Shift+A 反选。Ctrl / ⌘ + G 分组，加 Shift 解除分组。
           </p>
+          <p>
+            {{ modifier }}S　保存工程{{ desktop ? "" : "（下载 .nsubs 文件）" }}
+          </p>
           <p>空格　播放或暂停</p>
           <p>J / K　按住开始，松开结束。按住一个键时按下另一个键，连续切句。</p>
           <p>← / →　移动 0.1 秒，按住 Shift 移动 1 秒</p>
@@ -2947,7 +2995,6 @@ onUnmounted(() => {
           <v-btn
             variant="tonal"
             v-for="(label, k) in {
-              nsubs: 'NeroliSubs 工程',
               json: '兼容 JSON',
               srt: 'SRT',
               vtt: 'WebVTT',

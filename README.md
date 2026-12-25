@@ -60,7 +60,7 @@ Cloudflare Workers 静态资源目录为 `dist`，构建命令为 `bun run build
 
 ## 桌面更新与发布
 
-网页版顶栏提供「下载桌面版」，窄窗口下入口在「帮助」。点击时查询 GitHub 最新正式版，只列出实际存在的安装包。
+网页版顶栏提供「下载桌面版」，窄窗口下显示为显示器下载图标。点击时查询 GitHub 最新正式版，只列出实际存在的安装包。
 
 桌面编辑器启动时检查 GitHub Releases 的最新正式版。顶部「帮助」可手动检查，发现新版本后可打开对应系统、架构的下载链接。PWA 和命令行不检查更新。
 
@@ -86,7 +86,7 @@ Cloudflare Workers 静态资源目录为 `dist`，构建命令为 `bun run build
 
 ## 可移植工程
 
-在导出菜单选择「NeroliSubs 工程」保存为 .nsubs。音频、静态背景、标题、字幕起止秒数、分组、未打轴文稿、字形和版式随工程保存。未加载音频也可保存草稿。默认工程直接存储媒体字节。选择「兼容 JSON」时，音频用 audioBase64，图片用 background.data 的 Data URL，Base64 约增加三分之一体积。字体沿用本地缓存和按需下载。请只分享有权分发的素材。
+点击顶栏「保存工程」或按 Ctrl/⌘ + S，网页版下载 .nsubs 文件，桌面版保存到工程路径。音频、静态背景、标题、字幕起止秒数、分组、未打轴文稿、字形和版式随工程保存。未加载音频也可保存草稿。默认工程直接存储媒体字节。选择「兼容 JSON」时，音频用 audioBase64，图片用 background.data 的 Data URL，Base64 约增加三分之一体积。字体沿用本地缓存和按需下载。请只分享有权分发的素材。
 
     nerolisubs init draft.json --draft lyrics.txt --audio song.wav
     nerolisubs pack lyrics.srt show.json --audio song.wav --layout led --background stage.jpg --mask off

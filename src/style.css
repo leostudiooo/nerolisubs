@@ -64,7 +64,17 @@ strong {
   font-size: 17px;
   white-space: nowrap;
 }
+.unsaved-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
 .filename {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   color: var(--dim);
   white-space: nowrap;
   max-width: 35vw;
@@ -944,6 +954,20 @@ footer .transport .v-btn:nth-child(2) {
   pointer-events: none;
   border-radius: 12px;
 }
+@media (max-width: 1120px) {
+  header .source-notice {
+    display: none;
+  }
+  header .desktop-download,
+  header [aria-label="保存工程"] {
+    min-width: 36px;
+    padding: 0;
+  }
+  header .desktop-download span:not([class]),
+  header [aria-label="保存工程"] span:not([class]) {
+    display: none;
+  }
+}
 @media (max-width: 960px) {
   header {
     padding: 0 10px;
@@ -952,8 +976,9 @@ footer .transport .v-btn:nth-child(2) {
   header .layout-bar {
     gap: 8px;
   }
-  header .source-notice {
-    font-size: 12px;
+  header .output-tools,
+  header .project-tools {
+    gap: 4px;
   }
 }
 @media (max-width: 760px) {

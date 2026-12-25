@@ -74,15 +74,53 @@ try {
     localStorage.setItem("nerolisubs.intro.v1", "seen"),
   );
   await p.goto(process.env.NEROLI_URL || "http://localhost:5289");
+  const editor = p.locator("textarea.draft");
+  await editor.fill("快捷键测试");
+  for (const key of ["Control+s", "Meta+s"]) {
+    const pending = p.waitForEvent("download");
+    await p.keyboard.press(key);
+    const archive = await pending;
+    assert.match(archive.suggestedFilename(), /\.nsubs$/);
+    assert.equal(
+      unpackProject(readFileSync(await archive.path())).editor.draft,
+      "快捷键测试",
+    );
+  }
+  const captured = (options) =>
+    p.evaluate(
+      (options) =>
+        !document.activeElement.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            code: "KeyS",
+            ctrlKey: true,
+            cancelable: true,
+            bubbles: true,
+            ...options,
+          }),
+        ),
+      options,
+    );
+  let extra = 0;
+  p.on("download", () => extra++);
+  assert.ok(await captured({ repeat: true }));
+  assert.ok(await captured({ isComposing: true }));
+  assert.equal(await captured({ altKey: true }), false);
+  await p.getByLabel("导出", { exact: true }).click();
+  await p.locator(".sheet").waitFor();
+  assert.equal(await p.getByText("NeroliSubs 工程").count(), 0);
+  assert.ok(await captured({}));
+  await p.locator(".sheet .times button").click();
+  await p.locator(".sheet").waitFor({ state: "hidden" });
+  assert.equal(extra, 0);
+  await p.reload();
   await p.locator("input[type=file]").first().setInputFiles(file("b.json"));
   await p.locator('.qc[data-state="report"]').waitFor();
   await p
     .locator(".filename")
     .filter({ hasText: /^song(\.fixed)?\.m4a$/ })
     .waitFor();
-  await p.getByRole("button", { name: "导出", exact: true }).click();
   const download = p.waitForEvent("download");
-  await p.getByText("NeroliSubs 工程", { exact: true }).click();
+  await p.getByText("保存工程", { exact: true }).click();
   await (await download).saveAs(file("saved.nsubs"));
   const data = unpackProject(readFileSync(file("saved.nsubs")));
   assert.equal(data.editor.draft, "未完成文稿");
@@ -228,6 +266,10 @@ try {
     unpackProject(Uint8Array.from(saved.bytes)).editor.draft,
     "第二个工程",
   );
+  await desktop.keyboard.press("Meta+Shift+s");
+  await desktop.waitForFunction(() => window.saved.as === "1");
+  await desktop.getByLabel("保存工程", { exact: true }).click();
+  await desktop.waitForFunction(() => window.saved.as === "0");
   const dirty = () =>
     desktop.evaluate(
       () =>

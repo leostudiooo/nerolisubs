@@ -64,13 +64,14 @@ try {
     repair ? "tone.fixed.m4a" : "tone.m4a",
   );
   async function download(button) {
-    await p.getByRole("button", { name: "导出", exact: true }).click();
+    if (button !== "保存工程")
+      await p.getByRole("button", { name: "导出", exact: true }).click();
     const pending = p.waitForEvent("download");
     await p.getByRole("button", { name: button }).click();
     return (await pending).path();
   }
   const { readFileSync, writeFileSync } = await import("node:fs");
-  const archive = await download(/NeroliSubs 工程/);
+  const archive = await download("保存工程");
   const project = unpackProject(readFileSync(archive));
   const m4a = archive + ".m4a";
   writeFileSync(m4a, Buffer.from(project.audioBase64, "base64"));
@@ -165,9 +166,7 @@ try {
     assert.equal(picker, false);
     assert.equal(await p.locator(".qc").count(), 0);
     assert.equal(await p.locator("em").innerText(), "/ 00:00:00.000");
-    const cleared = unpackProject(
-      readFileSync(await download(/NeroliSubs 工程/)),
-    );
+    const cleared = unpackProject(readFileSync(await download("保存工程")));
     assert.ok(!cleared.audioBase64 && !cleared.audio && !cleared.quality);
     assert.deepEqual(
       cleared.slides.map((s) => [s.start, s.end]),
