@@ -36,7 +36,37 @@ PY
 for exe in "$app"/Contents/MacOS/nerolisubs{,-cli}; do
   test -x "$exe"
   file "$exe" | grep -F "Mach-O 64-bit ${ARCH/aarch64/arm64}"
-  "$signer" verify "$exe"
+  python3 - "$exe" <<'CHECK'
+# Ad-hoc signatures have no CMS signer. Verify every SHA-256 code page.
+import hashlib,struct,sys
+data=open(sys.argv[1],"rb").read()
+pos=32
+for _ in range(struct.unpack_from("<I",data,16)[0]):
+    cmd,size=struct.unpack_from("<II",data,pos)
+    if cmd==0x1d:
+        offset,length=struct.unpack_from("<II",data,pos+8)
+        break
+    pos+=size
+else:
+    sys.exit("missing LC_CODE_SIGNATURE")
+blob=data[offset:offset+length]
+magic,total,count=struct.unpack_from(">3I",blob)
+assert magic==0xfade0cc0 and total<=len(blob)
+for i in range(count):
+    kind,start=struct.unpack_from(">II",blob,12+8*i)
+    if kind==0:
+        break
+else:
+    sys.exit("missing CodeDirectory")
+cd=blob[start:]
+magic,length,version,flags,base,ident,special,n,limit=struct.unpack_from(">9I",cd)
+assert magic==0xfade0c02 and flags&2 and limit==offset and cd[36:38]==bytes([32,2])
+page=1<<cd[39]
+assert n==(limit+page-1)//page
+for i in range(n):
+    digest=hashlib.sha256(data[i*page:min(limit,(i+1)*page)]).digest()
+    assert digest==cd[base+i*32:base+(i+1)*32]
+CHECK
 done
 dmg="artifacts/NeroliSubs-$version-macos-$ARCH.dmg"
 genisoimage -quiet -V NeroliSubs -R -D -o volume.iso image
