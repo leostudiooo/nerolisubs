@@ -120,7 +120,7 @@ Human GUI input and GUI MCP input enter one serialized session queue. Each accep
 
 ## Transport
 
-The two servers may be separate executables or subcommands of one executable. The contract must remain separate even if the implementation shares a binary.
+The two servers are subcommands of the same NeroliSubs executable as the GUI and CLI. The contract and state ownership remain separate even though they share a binary.
 
 Suggested entry points:
 
@@ -133,6 +133,6 @@ The existing temporary-directory bridge may remain as the transport for GUI MCP.
 
 ## Build and verification
 
-Cargo builds the CLI sidecar for the host. The GUI loads the same Rust edit and timeline validation functions through a wasm32-unknown-unknown build. GUI metadata and media stay outside the Wasm call. The JS format and archive adapters still run in the GUI. The legacy JS project commands are fixtures for parity tests only.
+Cargo builds one Tauri executable containing the CLI and MCP dispatch plus the GUI. File MCP runs directly without starting the GUI. GUI MCP runs as an MCP child process and connects to the authoritative GUI session through the temporary-directory bridge. The GUI loads the same Rust edit and timeline validation functions through a wasm32-unknown-unknown build. GUI metadata and media stay outside the Wasm call. The JS format and archive adapters still run in the GUI.
 
 Install the wasm32-unknown-unknown target with rustup. Run pnpm test to generate the Wasm module and exercise the GUI, then cargo test --locked --manifest-path native/Cargo.toml to compare CLI output, extracted bytes, and desktop job plans. The four media jobs require the desktop host for execution.

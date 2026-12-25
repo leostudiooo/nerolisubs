@@ -30,7 +30,7 @@ if (
     { cwd: root, stdio: "inherit" },
   );
   copyFileSync(
-    join(root, "target/wasm32-unknown-unknown/release/nerolisubs_cli.wasm"),
+    join(root, "target/wasm32-unknown-unknown/release/nerolisubs_core.wasm"),
     output,
   );
 }

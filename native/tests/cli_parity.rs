@@ -1,4 +1,4 @@
-use nerolisubs_cli::archive;
+use nerolisubs_core::archive;
 use serde_json::{json, Value};
 use std::{
     fs,

@@ -1,11 +1,11 @@
 {
   "productName": "NeroliSubs",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "identifier": "studio.neroli.nerolisubs",
   "build": {
-    "beforeDevCommand": "node cli/build.mjs && pnpm run dev",
+    "beforeDevCommand": "pnpm run dev",
     "devUrl": "http://localhost:5178",
-    "beforeBuildCommand": "node cli/build.mjs && pnpm run build",
+    "beforeBuildCommand": "pnpm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -24,7 +24,6 @@
     "active": true,
     "targets": "all",
     "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
-    "externalBin": ["binaries/nerolisubs-cli"],
     "resources": {
       "icons/nsubs.ico": "nsubs.ico"
     },

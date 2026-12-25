@@ -5,7 +5,8 @@ export async function projectWaveform(ff, seconds, signal, progress) {
   const left = new Float32Array(count);
   const right = new Float32Array(count);
   const chunk = 30;
-  for (let start = 0; start < seconds; start += chunk) {
+  for (let start = 0; start < seconds; ) {
+    const length = Math.min(chunk, seconds - start);
     signal.throwIfAborted();
     progress(Math.floor((start / seconds) * 100));
     const code = await ff.exec(
@@ -18,7 +19,7 @@ export async function projectWaveform(ff, seconds, signal, progress) {
         "-i",
         "audio",
         "-t",
-        String(chunk),
+        String(length),
         "-map",
         "0:a:0",
         "-ac",
@@ -39,7 +40,7 @@ export async function projectWaveform(ff, seconds, signal, progress) {
       bytes.byteOffset,
       bytes.byteLength / 2,
     );
-    if (pcm.length / 96000 + 0.05 < Math.min(chunk, seconds - start))
+    if (pcm.length / 96000 + 0.05 < length)
       throw Error("工程音频不完整，位置 " + start + " 秒");
     for (let i = 0, k = start * rate; i < pcm.length && k < count; k++) {
       let l = 0,
@@ -52,6 +53,7 @@ export async function projectWaveform(ff, seconds, signal, progress) {
       left[k] = l / 32768;
       right[k] = r / 32768;
     }
+    start += length;
   }
   return { wave: { left, right, rate }, duration: Math.round(seconds * 1000) };
 }

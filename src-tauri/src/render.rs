@@ -12,8 +12,7 @@ pub struct Job {
 }
 
 pub fn plan(args: &[std::ffi::OsString]) -> Result<Job, Box<dyn std::error::Error>> {
-    let helper =
-        env::current_exe()?.with_file_name(format!("nerolisubs-cli{}", env::consts::EXE_SUFFIX));
+    let helper = env::current_exe()?;
     let result = Command::new(helper)
         .args(args)
         .env("NEROLI_RENDER_PLAN", "1")

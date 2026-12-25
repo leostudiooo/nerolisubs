@@ -1,26 +1,25 @@
 #!/usr/bin/env node
-// Source-tree launcher. Installed desktop builds execute the Rust binary directly.
+// Source-tree shim for the unified Tauri executable.
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-const cwd = fileURLToPath(new URL("../native/", import.meta.url));
-execFileSync(
-  "cargo",
-  [
-    "build",
-    "--locked",
-    "--quiet",
-    "--bin",
-    "nerolisubs-cli",
-    "--target-dir",
-    "target",
-  ],
-  { cwd, stdio: "inherit" },
+const root = fileURLToPath(new URL("../", import.meta.url));
+const executable = join(
+  root,
+  "src-tauri/target/debug/nerolisubs" +
+    (process.platform === "win32" ? ".exe" : ""),
 );
-const exe = join(
-  cwd,
-  "target/debug/nerolisubs-cli" + (process.platform === "win32" ? ".exe" : ""),
-);
-const child = spawnSync(exe, process.argv.slice(2), { stdio: "inherit" });
-if (child.error) throw child.error;
-process.exitCode = child.status ?? 1;
+if (!existsSync(executable)) {
+  execFileSync("pnpm", ["run", "build"], { cwd: root, stdio: "inherit" });
+  execFileSync("node", [join(root, "cli/build-app.mjs")], {
+    cwd: root,
+    stdio: "inherit",
+  });
+}
+const result = spawnSync(executable, process.argv.slice(2), {
+  cwd: process.cwd(),
+  stdio: "inherit",
+});
+if (result.error) throw result.error;
+process.exitCode = result.status ?? 1;

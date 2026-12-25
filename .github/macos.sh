@@ -33,10 +33,10 @@ with open(sys.argv[1],"wb") as out:
     ),out)
 PY
 "$signer" sign "$app"
-for exe in "$app"/Contents/MacOS/nerolisubs{,-cli}; do
-  test -x "$exe"
-  file "$exe" | grep -F "Mach-O 64-bit ${ARCH/aarch64/arm64}"
-  python3 - "$exe" <<'CHECK'
+exe="$app/Contents/MacOS/nerolisubs"
+test -x "$exe"
+file "$exe" | grep -F "Mach-O 64-bit ${ARCH/aarch64/arm64}"
+python3 - "$exe" <<'CHECK'
 # Ad-hoc signatures have no CMS signer. Verify every SHA-256 code page.
 import hashlib,struct,sys
 data=open(sys.argv[1],"rb").read()
@@ -67,7 +67,6 @@ for i in range(n):
     digest=hashlib.sha256(data[i*page:min(limit,(i+1)*page)]).digest()
     assert digest==cd[base+i*32:base+(i+1)*32]
 CHECK
-done
 dmg="artifacts/NeroliSubs-$version-macos-$ARCH.dmg"
 genisoimage -quiet -V NeroliSubs -R -D -o volume.iso image
 isoinfo -R -f -i volume.iso | grep -Fx /NeroliSubs.app/Contents/MacOS/nerolisubs

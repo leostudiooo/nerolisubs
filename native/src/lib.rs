@@ -1,6 +1,8 @@
 pub type R<T> = Result<T, String>;
 pub mod archive;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod cli;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod commands;
 #[cfg(not(target_arch = "wasm32"))]
 mod convert;

@@ -148,7 +148,7 @@ export async function inspect(
     const info = JSON.parse(await ff.readFile("info.json", "utf8"));
     const a = info.streams?.[0];
     if (!a) throw Error("文件中没有音频流");
-    const duration = Number(a.duration || info.format.duration);
+    let duration = Number(a.duration || info.format.duration);
     checkAudioSpan(
       duration,
       Number(a.channels),
@@ -172,7 +172,9 @@ export async function inspect(
       file.size <= 64 * 1024 ** 2 &&
       duration >= 30;
     const loudness = "loudnorm=I=-18:TP=-1:LRA=11:print_format=json";
-    const stats = "silencedetect=noise=-70dB:d=0.15,astats=metadata=0";
+    const stats =
+      "silencedetect=noise=-70dB:d=0.15,astats=metadata=0,aformat=sample_rates=" +
+      Number(a.sample_rate);
     async function measure(filter, engine = ff) {
       const output = [];
       const collect = ({ message }) => output.push(message);
@@ -216,6 +218,18 @@ export async function inspect(
         parallel ? stats : stats + "," + loudness,
         engine,
       );
+      // MP3 headers may estimate duration from bitrate. Use decoded frames
+      // at the source rate for tail analysis, trimming and the final fade.
+      const samples = Number(log.match(/Number of samples:\s*(\d+)/)?.[1]);
+      if (samples > 0) {
+        duration = samples / Number(a.sample_rate);
+        checkAudioSpan(
+          duration,
+          Number(a.channels),
+          Number(a.sample_rate),
+          a.codec_name,
+        );
+      }
       if (!parallel) {
         start = 80;
         span = 15;

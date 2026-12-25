@@ -44,7 +44,7 @@ jobs:
           targets: wasm32-unknown-unknown,${{ matrix.arch }}-apple-darwin
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Cross compile the app and sidecar
+      - name: Cross compile the app
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-19 lld-19 llvm-19
@@ -60,12 +60,9 @@ jobs:
           export "CARGO_TARGET_${triple^^}_LINKER=$RUNNER_TEMP/apple-cc"
           export "CC_$triple=clang-19" "AR_$triple=llvm-ar-19"
           export "CFLAGS_$triple=-isysroot $SDKROOT"
-          mkdir -p src-tauri/binaries payload
-          cargo build --manifest-path native/Cargo.toml --locked --release --target "$TARGET" --bin nerolisubs-cli
-          cp "native/target/$TARGET/release/nerolisubs-cli" "src-tauri/binaries/nerolisubs-cli-$TARGET"
+          mkdir -p payload
           cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features tauri/custom-protocol --target "$TARGET"
           cp "src-tauri/target/$TARGET/release/nerolisubs" payload/
-          cp "src-tauri/binaries/nerolisubs-cli-$TARGET" payload/nerolisubs-cli
           file payload/*
       - name: Sign and package on Linux
         env:
@@ -113,7 +110,6 @@ jobs:
           rustc -vV | grep '^host: ${{ matrix.arch }}-'
           node -e "if(process.arch !== ('${{ matrix.arch }}' === 'aarch64' ? 'arm64' : 'x64')) process.exit(1)"
       - run: pnpm install --frozen-lockfile
-      - run: cargo build --locked --manifest-path native/Cargo.toml --bin nerolisubs-cli
       - run: pnpm test
       - run: cargo test --locked --manifest-path native/Cargo.toml
       - run: pnpm tauri build --bundles ${{ matrix.bundle }}

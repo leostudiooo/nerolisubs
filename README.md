@@ -20,7 +20,7 @@
 
 ## 命令行
 
-macOS 直接调用应用主程序。无参数打开窗口，check、convert 和 render 自动无头执行，也可显式传 --headless。运行已打包的应用无需安装 Node.js 或 Bun。以下命令在仓库根目录运行。
+macOS 直接调用应用主程序。无参数打开窗口，普通 CLI 命令直接无头执行，qc、fix、preview 和 render 由主程序启动隐藏 WebView。也可显式传 --headless。运行已打包的应用无需安装 Node.js 或 Bun。以下命令在仓库根目录运行。
 
     app="src-tauri/target/debug/bundle/macos/NeroliSubs.app/Contents/MacOS/nerolisubs"
     "$app" --help
@@ -33,7 +33,7 @@ macOS 直接调用应用主程序。无参数打开窗口，check、convert 和 
 
 render 使用应用内的隐藏系统 WebView、字体缓存和 MP4 导出器，不启动外部浏览器。系统 WebView 需要支持 H.264、AAC 编码。默认使用项目 JSON 的 layout，无设置时为 portrait。可用 --layout portrait、landscape 或 led 覆盖。--audio 相对于当前目录，JSON 中的 audio 相对于项目文件。
 
-输出文件须为新文件。检查结果以 JSON 写入标准输出，失败时写入标准错误并返回非零状态。桌面版通过 Cargo 生成原生 CLI。Web 和桌面界面通过 WebAssembly 调用同一份 Rust 编辑逻辑。源码调试可用 node cli/nerolisubs.mjs --help。
+输出文件须为新文件。检查结果以 JSON 写入标准输出，失败时写入标准错误并返回非零状态。桌面 GUI、CLI 和 MCP 由同一个原生可执行文件分发，按启动参数进入对应模式。媒体命令通过同一主程序启动隐藏 WebView。Web 和桌面界面通过 WebAssembly 调用同一份 Rust 编辑逻辑。源码调试可用 node cli/nerolisubs.mjs --help。
 
 原文使用 sourceVariant，支持 auto、jp、kr、sc、tc、hc。自动识别假名和谚文，纯汉字回退到译文设置。纯汉字日文请选日语，导入时用外文或外文＋中文分栏。译文和中文单语使用 fontVariant，默认 sc。JSON 保留分组，SRT 和 VTT 只保留多行文本及时间。
 
@@ -98,7 +98,7 @@ Cloudflare Workers 静态资源目录为 `dist`，构建命令为 `pnpm run buil
     nerolisubs render fixed.json show.mp4
     nerolisubs extract show.json original.wav
 
-inspect 省略媒体字节。编辑 changes.json 后用 edit 合并，slides 整组替换，editor 和 background 按字段合并。--group 1-3 合并连续歌词，--split 1 恢复分组前时间。--shift=-0.2 提前 200 毫秒。质检、修复、预览和渲染使用桌面主程序，修复遇红项需检查后追加 --accept-risk。旧版仅存路径的工程可用 pack 和 --audio 升级。
+inspect 省略媒体字节。编辑 changes.json 后用 edit 合并，slides 整组替换，editor 和 background 按字段合并。--group 1-3 合并连续歌词，--split 1 恢复分组前时间。--shift=-0.2 提前 200 毫秒。质检、修复、预览和渲染由同一桌面可执行文件启动隐藏 WebView，修复遇红项需检查后追加 --accept-risk。旧版仅存路径的工程可用 pack 和 --audio 升级。
 
 修复副本使用 M4A 封装 AAC-LC，48 kHz 双声道，目标 256 kbps。工程仅嵌入当前工作音频。修复后导出 MP4 直接复用 AAC 音轨。
 

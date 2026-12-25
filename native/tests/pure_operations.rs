@@ -1,4 +1,4 @@
-use nerolisubs_cli::edit;
+use nerolisubs_core::edit;
 use serde_json::{json, Value};
 
 fn document() -> Value {

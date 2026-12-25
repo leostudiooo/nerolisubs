@@ -9,23 +9,6 @@ use std::{
     process::{Command, ExitCode},
 };
 
-fn run_cli(args: Vec<std::ffi::OsString>) -> std::io::Result<ExitCode> {
-    let helper =
-        env::current_exe()?.with_file_name(format!("nerolisubs-cli{}", env::consts::EXE_SUFFIX));
-    let mut command = Command::new(helper);
-    command.args(args);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        Err(command.exec())
-    }
-    #[cfg(not(unix))]
-    {
-        let status = command.status()?;
-        Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
-    }
-}
-
 use tauri::{Emitter, Manager};
 
 #[tauri::command]
@@ -96,6 +79,11 @@ fn tauri_context() -> tauri::Context<tauri::Wry> {
 
 fn main() -> ExitCode {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
+    // The hidden WebView job runner asks this same executable to build a
+    // render plan. Keep that internal CLI path out of Tauri startup.
+    if env::var_os("NEROLI_RENDER_PLAN").is_some() {
+        return run_cli(args);
+    }
     while let Some(first) = args.first() {
         let arg = first.to_string_lossy();
         if arg.starts_with("-psn_") {
@@ -137,12 +125,35 @@ fn main() -> ExitCode {
                 }
             };
         }
-        return run_cli(args).unwrap_or_else(|error| {
-            eprintln!("无法启动命令行工具 {error}");
-            ExitCode::FAILURE
-        });
+        return run_cli(args);
     }
     launch(None, None)
+}
+
+fn run_cli(args: Vec<std::ffi::OsString>) -> ExitCode {
+    let args = match args
+        .into_iter()
+        .map(|arg| arg.into_string())
+        .collect::<Result<Vec<_>, _>>()
+    {
+        Ok(args) => args,
+        Err(_) => {
+            eprintln!("命令参数包含无法识别的字符");
+            return ExitCode::FAILURE;
+        }
+    };
+    match nerolisubs_core::cli::execute(&args) {
+        Ok(output) => {
+            if !output.is_empty() {
+                println!("{output}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            nerolisubs_core::cli::report_error(&args, &message);
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[tauri::command]

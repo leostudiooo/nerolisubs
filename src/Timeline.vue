@@ -38,7 +38,7 @@ const box = ref(),
   editorStyle = ref({});
 const scale = computed(() => p.zoom / 1000);
 const px = (t) => t * scale.value;
-const size = computed(() => Math.max(width.value, px(p.duration)));
+const size = computed(() => Math.max(width.value, px(p.duration) + width.value));
 const style = (c, delta = 0) => ({
   left: px(c.start + delta) + "px",
   width: Math.max(3, px(c.end - c.start)) + "px",
@@ -59,17 +59,25 @@ const ticks = computed(() => {
     result.push(t);
   return result;
 });
+// Anchor the bitmap to the rail so native scrolling moves it with the ticks.
+// Keep a margin on both sides and repaint only at window boundaries.
+const margin = 1536;
+const waveStart = computed(() =>
+  Math.max(0, Math.floor(offset.value / margin) * margin - margin),
+);
 function draw() {
   const el = canvas.value;
   if (!el) return;
-  const w = width.value,
-    h = el.clientHeight,
-    d = devicePixelRatio;
-  el.width = w * d;
-  el.height = h * d;
+  const start = waveStart.value;
+  const w = Math.max(1, Math.min(width.value + 3 * margin, size.value - start));
+  if (w <= 0) return;
+  el.style.left = start + "px";
+  el.style.width = w + "px";
+  el.width = Math.round(w * devicePixelRatio);
+  el.height = Math.round(el.clientHeight * devicePixelRatio);
   const ctx = el.getContext("2d");
   ctx.fillStyle = "#66cfbc";
-  if (p.peaks) drawWaveform(ctx, p.peaks, offset.value, p.zoom, d);
+  if (p.peaks) drawWaveform(ctx, p.peaks, start, p.zoom, el.width / w);
 }
 const ZOOM_MIN = 16,
   ZOOM_MAX = 1600;
@@ -172,7 +180,7 @@ onUnmounted(() => {
   box.value?.removeEventListener("gesturechange", gestureChange);
   box.value?.removeEventListener("gestureend", gestureEnd);
 });
-watch([offset, () => p.peaks, scale, () => p.duration], draw, {
+watch([waveStart, () => p.peaks, scale, () => p.duration], draw, {
   flush: "post",
 });
 function reveal(t) {
@@ -201,7 +209,6 @@ watch(
       if (!box.value) return;
       box.value.scrollLeft = anchor.time * (next / 1000) - anchor.x;
       offset.value = box.value.scrollLeft;
-      draw();
       placeEditor();
     });
   },
