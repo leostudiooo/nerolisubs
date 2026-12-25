@@ -73,6 +73,8 @@ genisoimage -quiet -V NeroliSubs -R -D -o volume.iso image
 isoinfo -R -f -i volume.iso | grep -Fx /NeroliSubs.app/Contents/MacOS/nerolisubs
 
 curl -fsSL --retry 3 https://github.com/planetbeing/libdmg-hfsplus/archive/7ac55ec64c96f7800d9818ce64c79670e7f02b67.tar.gz | tar xz
+# This writer includes FindOpenSSL directly, ignoring CMAKE_DISABLE_FIND_PACKAGE.
+sed -i 's/^INCLUDE(FindOpenSSL)/set(OPENSSL_FOUND FALSE)/' libdmg-hfsplus-*/dmg/CMakeLists.txt
 cmake -S libdmg-hfsplus-* -B dmg-build -DCMAKE_C_FLAGS=-fcommon -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE
 cmake --build dmg-build --target dmg-bin -j2
 dmg-build/dmg/dmg dmg volume.iso "$dmg"
