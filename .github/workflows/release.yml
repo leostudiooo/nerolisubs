@@ -4,7 +4,7 @@ on:
     inputs:
       tag:
         required: true
-        description: Existing release tag to rebuild for Intel macOS
+        description: Existing release tag to rebuild for both macOS targets
         type: string
   push:
     tags: ['v[0-9]*.[0-9]*.[0-9]*', '[0-9]*.[0-9]*.[0-9]*']
@@ -28,6 +28,11 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: ci-tools
+          persist-credentials: false
+          sparse-checkout: .github
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -62,18 +67,27 @@ jobs:
           cp "src-tauri/target/$TARGET/release/nerolisubs" payload/
           cp "src-tauri/binaries/nerolisubs-cli-$TARGET" payload/nerolisubs-cli
           file payload/*
-          tar czf binaries.tar.gz -C payload .
+      - name: Sign and package on Linux
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          ARCH: ${{ matrix.arch }}
+        run: bash ci-tools/.github/macos.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: binaries-${{ matrix.arch }}
-          path: binaries.tar.gz
-          retention-days: 1
-  mac-package:
-    needs: mac-build
+          name: installer-macos-${{ matrix.arch }}
+          path: artifacts/*.dmg
+          if-no-files-found: error
+  build:
+    if: github.event_name == 'push'
     strategy:
+      fail-fast: false
       matrix:
-        arch: [aarch64, x86_64]
-    runs-on: ${{ matrix.arch == 'aarch64' && 'macos-15' || 'macos-15-intel' }}
+        include:
+          - {runner: ubuntu-24.04, os: linux, arch: x86_64, bundle: deb, ext: deb}
+          - {runner: ubuntu-24.04-arm, os: linux, arch: aarch64, bundle: deb, ext: deb}
+          - {runner: windows-latest, os: windows, arch: x86_64, bundle: nsis, ext: exe}
+          - {runner: windows-11-arm, os: windows, arch: aarch64, bundle: nsis, ext: exe}
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -85,34 +99,36 @@ jobs:
       - uses: pnpm/action-setup@v4
         with:
           version: 10.10.0
-      - uses: actions/download-artifact@v6
-        with:
-          name: binaries-${{ matrix.arch }}
-      - run: pnpm install --frozen-lockfile
-      - name: Package and verify Linux-built executables
-        env:
-          ARCH: ${{ matrix.arch }}
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      - name: Linux WebKit dependencies
+        if: runner.os == 'Linux'
         run: |
-          mkdir -p src-tauri/{target/release,binaries} artifacts
-          tar xzf binaries.tar.gz -C src-tauri/target/release
-          cp src-tauri/target/release/nerolisubs-cli "src-tauri/binaries/nerolisubs-cli-$ARCH-apple-darwin"
-          pnpm tauri bundle --bundles dmg
-          mount_dir="$(mktemp -d)"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" src-tauri/target/release/bundle/dmg/*.dmg
-          trap 'hdiutil detach "$mount_dir"' EXIT
-          app="$mount_dir/NeroliSubs.app"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          codesign --display --verbose=4 "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev build-essential
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Verify native toolchain
+        shell: bash
+        run: |
+          rustc -vV | grep '^host: ${{ matrix.arch }}-'
+          node -e "if(process.arch !== ('${{ matrix.arch }}' === 'aarch64' ? 'arm64' : 'x64')) process.exit(1)"
+      - run: pnpm install --frozen-lockfile
+      - run: cargo build --locked --manifest-path native/Cargo.toml --bin nerolisubs-cli
+      - run: pnpm test
+      - run: cargo test --locked --manifest-path native/Cargo.toml
+      - run: pnpm tauri build --bundles ${{ matrix.bundle }}
+      - name: Verify version and collect installer
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
           version="${RELEASE_TAG#v}"
-          for exe in "$app"/Contents/MacOS/nerolisubs{,-cli}; do
-            test "$(lipo -archs "$exe")" = "$(uname -m)"
-            test "$("$exe" --version)" = "nerolisubs $version"
-            "$exe" --help
-          done
-          cp src-tauri/target/release/bundle/dmg/*.dmg "artifacts/NeroliSubs-$version-macos-$ARCH.dmg"
+          test "$(src-tauri/target/release/nerolisubs --version | tr -d '\r')" = "nerolisubs $version"
+          src-tauri/target/release/nerolisubs --help
+          mkdir artifacts
+          cp src-tauri/target/release/bundle/${{ matrix.bundle }}/*.${{ matrix.ext }} "artifacts/NeroliSubs-$version-${{ matrix.os }}-${{ matrix.arch }}.${{ matrix.ext }}"
       - uses: actions/upload-artifact@v7
         with:
-          name: installer-macos-${{ matrix.arch }}
+          name: installer-${{ matrix.os }}-${{ matrix.arch }}
           path: artifacts/*
           if-no-files-found: error
