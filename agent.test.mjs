@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { liveProject } from "./src/domain/live.js";
-import { runAgent } from "./src/domain/agent.js";
+import { runGuiTool } from "./src/gui-mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import {
@@ -44,7 +44,7 @@ test("live MCP discovery, plan, conflict and atomic apply", async (t) => {
         let result;
         try {
           result = {
-            value: await runAgent(session, () => ({}), null, name, args),
+            value: await runGuiTool(session, () => ({}), null, name, args),
           };
         } catch (e) {
           result = { error: { code: e.code, message: e.message } };
@@ -72,11 +72,11 @@ test("live MCP discovery, plan, conflict and atomic apply", async (t) => {
   assert.equal((await client.listTools()).tools.length, 7);
   const call = (name, args = {}) => client.callTool({ name, arguments: args });
   assert.equal(
-    (await call("project")).structuredContent.meta.audioBase64,
+    (await call("gui_read_project")).structuredContent.meta.audioBase64,
     undefined,
   );
   assert.equal(
-    (await call("cues", { limit: 1 })).structuredContent.items[0].index,
+    (await call("gui_read_cues", { limit: 1 })).structuredContent.items[0].index,
     0,
   );
   const args = {
@@ -84,16 +84,16 @@ test("live MCP discovery, plan, conflict and atomic apply", async (t) => {
     operations: [{ op: "retime", index: 0, start: 50, end: 300 }],
   };
   assert.equal(
-    (await call("plan", args)).structuredContent.changes.cues.count,
+    (await call("gui_plan_operations", args)).structuredContent.changes.cues.count,
     1,
   );
   assert.equal(commits, 0);
   session.changed();
-  assert.match((await call("apply", args)).content[0].text, /STALE_PROJECT/);
+  assert.match((await call("gui_apply_operations", args)).content[0].text, /STALE_GUI_REVISION/);
   args.revision++;
   assert.equal(
     (
-      await call("apply", {
+      await call("gui_apply_operations", {
         ...args,
         operations: [...args.operations, { op: "remove", index: 99 }],
       })
@@ -101,6 +101,6 @@ test("live MCP discovery, plan, conflict and atomic apply", async (t) => {
     true,
   );
   assert.equal(state.cues[0].start, 0);
-  assert.equal((await call("apply", args)).structuredContent.revision, 2);
+  assert.equal((await call("gui_apply_operations", args)).structuredContent.revision, 2);
   assert.equal(commits, 1);
 });

@@ -615,6 +615,7 @@ import { punchBoundaries, moveSelection } from "./domain/timeline.js";
 import { removeDraftGroups } from "./domain/draft.js";
 import { liveProject } from "./domain/live.js";
 import { watch as observeProject } from "vue";
+let editSource = "gui";
 const session = liveProject({
   id:
     globalThis.crypto.randomUUID?.() ??
@@ -640,10 +641,28 @@ const session = liveProject({
     timelineFocus();
   },
 });
-const agent = useAgent(session, currentState, () => ({
+// GUI MCP is an adapter over the same session. It never owns document state;
+// successful applies still commit through session.apply and the GUI undo stack.
+const guiMcpSession = {
+  snapshot: session.snapshot,
+  version: session.version,
+  changed: session.changed,
+  apply(args, preview = false) {
+    if (preview) return session.apply(args, true);
+    const previous = editSource;
+    editSource = "mcp";
+    try {
+      return session.apply(args);
+    } finally {
+      editSource = previous;
+    }
+  },
+};
+const agent = useAgent(guiMcpSession, currentState, () => ({
   duration: total.value,
   playhead: now.value,
   playing: playing.value,
+  dirty: unsaved.value,
   selection: {
     view: view.value,
     indices: [...chosen.value],
@@ -654,6 +673,8 @@ const agent = useAgent(session, currentState, () => ({
 defineExpose({ readProject: session.snapshot, editProject: session.apply });
 function save() {
   checkpoint(past.value, future.value, currentState());
+  const checkpointEntry = past.value.at(-1);
+  if (checkpointEntry) checkpointEntry.source = editSource;
 }
 function runEdit(action, source = cues.value) {
   try {
@@ -2829,7 +2850,7 @@ onUnmounted(() => {
             agent.info ? "WebMCP 已开启" : "连接 WebMCP"
           }}</v-btn>
           <template v-if="desktop">
-            <v-btn @click="modal = '连接 MCP / CLI'">连接 MCP / CLI</v-btn>
+            <v-btn @click="modal = '连接 GUI MCP'">连接 GUI MCP</v-btn>
             <v-btn :loading="checking" @click="check">检查更新</v-btn>
             <small v-if="status" role="status">{{ status }}</small>
             <v-btn
@@ -2844,7 +2865,7 @@ onUnmounted(() => {
         <DesktopDownloads v-else-if="!desktop && modal === '下载桌面版'" />
         <AgentPanel
           v-else-if="
-            (desktop && modal === '连接 MCP / CLI') ||
+            (desktop && modal === '连接 GUI MCP') ||
             (agent.web && modal === '连接 WebMCP')
           "
           :agent="agent"

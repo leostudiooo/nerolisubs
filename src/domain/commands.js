@@ -41,8 +41,6 @@ export const operations = {
       op("joinDraft", { first: index, last: index }),
       op("splitDraft", { first: index, last: index }, ["first"]),
       op("timeDraft", { index, start: index, end: index }, ["start", "end"]),
-      op("undo", {}),
-      op("redo", {}),
     ],
   },
 };

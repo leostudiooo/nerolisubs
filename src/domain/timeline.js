@@ -1,150 +1,21 @@
-import { body } from "../formats.js";
-import { validateAction, timelineOperations } from "./commands.js";
-function splitCue(c) {
-  const { members, lines, id, ...rest } = c;
-  if (
-    !Array.isArray(members) ||
-    members.reduce((n, m) => n + m.count, 0) !== lines.length
-  )
-    return lines.map((line, i) => ({
-      ...rest,
-      ...(i === 0 ? { id } : {}),
-      lines: [line],
-    }));
-  let pos = 0;
-  return members.map(({ count, from, to, ...original }) => {
-    const start = c.start + Math.round(from * (c.end - c.start));
-    return {
-      ...original,
-      start: Math.min(start, c.end - 1),
-      end: Math.max(
-        Math.min(start + 1, c.end),
-        c.start + Math.round(to * (c.end - c.start)),
-      ),
-      lines: lines.slice(pos, (pos += count)),
-    };
-  });
-}
-
-export function timelineEdit(cues, { op, first, last = first, ms }) {
-  if (op === "shift") {
-    if (!Number.isSafeInteger(ms) || cues.some((c) => c.start + ms < 0))
-      throw Error("无效时间偏移");
-    return {
-      cues: cues.map((c) => ({ ...c, start: c.start + ms, end: c.end + ms })),
-    };
-  }
-  if (
-    !["group", "split"].includes(op) ||
-    !Number.isInteger(first) ||
-    !Number.isInteger(last) ||
-    first < 0 ||
-    last >= cues.length ||
-    first > last ||
-    (op === "group" && first === last)
-  )
-    throw Error("请选择连续歌词");
-  const list = cues.slice(first, last + 1);
-  if (list.some((c) => c.type !== "lyric")) throw Error("只能对普通字幕分组");
-  const split = op === "split";
-  let replacements;
-  if (split)
-    replacements = list.flatMap((c) =>
-      c.members || c.lines.length > 1 ? splitCue(c) : { ...c },
-    );
-  else {
-    const start = list[0].start,
-      end = Math.max(...list.map((c) => c.end));
-    const parts = list.flatMap((c) => (c.members ? splitCue(c) : [c]));
-    const members = parts.map(
-      ({ lines, start: a, end: b, openEnd, lrcUntil, ...info }) => ({
-        ...info,
-        count: lines.length,
-        from: (a - start) / (end - start),
-        to: (b - start) / (end - start),
-      }),
-    );
-    replacements = [
-      {
-        type: "lyric",
-        start,
-        end,
-        lines: parts.flatMap((c) => c.lines),
-        members,
-      },
-    ];
-  }
-
-  return {
-    cues: [
-      ...cues.slice(0, first),
-      ...replacements,
-      ...cues.slice(last + 1),
-    ].sort((a, b) => a.start - b.start),
-    replacements,
-  };
-}
-// Transport-independent commands. All offsets are milliseconds; indices are zero-based.
+import { transform } from "./transform.js";
 export function applyEdits(input, batch) {
-  if (!Array.isArray(batch) || !batch.length) throw Error("请提供非空操作数组");
-  let cues = input.slice(),
-    replacements = [];
-  for (const [i, action] of batch.entries()) {
-    try {
-      validateAction(action, timelineOperations);
-      const { op, index, start, end, cue } = action;
-      if (["group", "split", "shift"].includes(op)) {
-        const result = timelineEdit(cues, action);
-        cues = result.cues;
-        replacements = result.replacements || [];
-        continue;
-      }
-      if (op !== "insert" && !cues[index]) throw Error("字幕序号越界");
-      if (op === "remove") {
-        cues.splice(index, 1);
-        replacements = [];
-        continue;
-      }
-      const next =
-        op === "retime" ? { ...cues[index], start, end, openEnd: false } : cue;
-      if (op === "retime") delete next.lrcUntil;
-      if (
-        !next ||
-        !["title", "blank", "lyric"].includes(next.type) ||
-        !Number.isSafeInteger(next.start) ||
-        !Number.isSafeInteger(next.end) ||
-        next.start < 0 ||
-        next.end <= next.start
-      )
-        throw Error("无效字幕或时间");
-      if (
-        next.type === "lyric" &&
-        (!Array.isArray(next.lines) ||
-          !next.lines.length ||
-          next.lines.some((line) => !line || typeof line !== "object"))
-      )
-        throw Error("缺少歌词");
-      if (
-        conflicts(
-          cues,
-          next.type,
-          next.start,
-          next.end,
-          op === "insert" ? undefined : cues[index],
-        )
-      )
-        throw Error("标题页和空白页不能与其他内容重叠");
-      if (op === "insert") cues.push(next);
-      else cues[index] = next;
-      replacements = [next];
-      cues.sort((a, b) => a.start - b.start);
-    } catch (error) {
-      throw Error("操作 " + (i + 1) + "：" + error.message);
+  const { cues } = transform({ cues: input }, batch, { allowEmpty: true });
+  const replacements = [];
+  // The selection follows the new cues even if a split interleaves other lyrics.
+  const edit = batch.length === 1 && batch[0];
+  if (edit && ["group", "split"].includes(edit.op)) {
+    const { first, last = first } = edit;
+    // Sorting is stable. Equal-time untouched cues follow the replacements.
+    let j = input.length - 1;
+    for (let i = cues.length - 1; i >= first; i--) {
+      if (j > last && cues[i].start === input[j].start) j--;
+      else replacements.push(cues[i]);
     }
+    replacements.reverse();
   }
   return { cues, replacements };
 }
-
 export function conflicts(cues, type, start, end, except) {
   return cues.some(
     (c) =>
@@ -156,26 +27,7 @@ export function conflicts(cues, type, start, end, except) {
 }
 
 export function checkTimeline(cues, duration = 0, allowEmpty = false) {
-  let end = 0,
-    reserved = 0,
-    overlaps = 0;
-  for (const [i, c] of cues.entries()) {
-    if (
-      !Number.isSafeInteger(c.start) ||
-      !Number.isSafeInteger(c.end) ||
-      c.start < 0 ||
-      c.end <= c.start ||
-      (duration && c.end > duration) ||
-      c.start < reserved ||
-      (c.type !== "lyric" && c.start < end) ||
-      (!allowEmpty && c.type !== "blank" && !body(c).trim())
-    )
-      throw Error("第 " + (i + 1) + " 条为空、越界或标题重叠");
-    if (c.start < end) overlaps++;
-    if (c.type !== "lyric") reserved = c.end;
-    end = Math.max(end, c.end);
-  }
-  return { count: cues.length, overlaps, end: end / 1000 };
+  return transform({ cues }, null, { duration, allowEmpty });
 }
 
 export function cap(cues, total, limit) {

@@ -1,4 +1,4 @@
-import { operations } from "../src/core.js";
+import { operations } from "../src/domain/commands.js";
 import layouts from "../src/layouts.json" with { type: "json" };
 export const print = (value) => console.log(JSON.stringify(value, null, 2));
 const string = { type: "string" };

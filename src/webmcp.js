@@ -1,5 +1,4 @@
-import { agentTools } from "./domain/agent.js";
-import { validateAgentArgs } from "./domain/validate-agent.js";
+import { guiTools as agentTools, validateGuiToolArgs } from "./gui-mcp.js";
 
 export async function registerTools(model, signal, dispatch) {
   // An async registration can finish after an earlier one fails. The owner
@@ -20,7 +19,7 @@ export async function registerTools(model, signal, dispatch) {
           signal.throwIfAborted();
           client?.signal?.throwIfAborted();
           if (!ready) throw Error("工具注册中");
-          validateAgentArgs(name, args);
+          validateGuiToolArgs(name, args);
           const { value, error } = await dispatch(name, args);
           signal.throwIfAborted();
           client?.signal?.throwIfAborted();

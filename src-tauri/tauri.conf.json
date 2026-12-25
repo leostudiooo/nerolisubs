@@ -1,6 +1,6 @@
 {
   "productName": "NeroliSubs",
-  "version": "0.0.3",
+  "version": "0.1.0",
   "identifier": "studio.neroli.nerolisubs",
   "build": {
     "beforeDevCommand": "node cli/build.mjs && pnpm run dev",

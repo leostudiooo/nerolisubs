@@ -29,6 +29,14 @@ async function bundled(signal) {
 export async function loadEngine(signal) {
   signal.throwIfAborted();
   if (engine) return engine;
+  if (globalThis.__TAURI_INTERNALS__) {
+    try {
+      return (engine = await bundled(signal));
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!globalThis.crypto?.subtle || !AbortSignal.any) throw error;
+    }
+  }
   if (!globalThis.crypto?.subtle || !AbortSignal.any) return bundled(signal);
   const cache = await globalThis.caches?.open("qc-engine").catch(() => null);
   const cached = await cache?.match(mirror).catch(() => null);

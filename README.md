@@ -4,7 +4,7 @@
 
 为音乐演出制作侧屏歌词视频的打轴工具，支持波形编辑、JK 交替打轴、双语字幕和无头格式转换。桌面版使用 Tauri，网页版使用 Vue 和 Vuetify。
 
-在仓库根目录运行 `pnpm install` 和 `pnpm dev`，打开 http://localhost:5178 。桌面开发用 `pnpm tauri dev`，macOS 打包用 `pnpm tauri build --bundles app`，需要 Rust 和 Xcode 命令行工具。
+首次构建 Web 或桌面版时请先用 rustup target add wasm32-unknown-unknown 安装 Rust WebAssembly 目标，并确保 cargo 和 rustc 来自同一工具链。在仓库根目录运行 `pnpm install` 和 `pnpm dev`，打开 http://localhost:5178 。桌面开发用 `pnpm tauri dev`，macOS 打包用 `pnpm tauri build --bundles app`，需要 Rust 和 Xcode 命令行工具。
 
 1. 拖入 MP3、WAV、M4A、AAC、FLAC、OGG、Opus、AIFF、WMA 或 WebM。FFmpeg 读取第一条音轨，质检后统一生成 AAC-LC 工作副本（M4A，48 kHz 双声道，目标 256 kbps）。可修复项在同一次编码中处理，不能跳过。点击「更换音源」立即移除工程内的音频和报告，保留文稿和字幕，再拖入新音频。工程保存工作副本，MP4 导出复用该音轨。打开已保存的工程不会重新转码。已有时间轴时，直接拖入 UTF-8 SRT、WebVTT、LRC、ASS、SSA 或生成器 JSON。再次导入时间轴会替换当前字幕，可以撤销。ASS 和 SSA 仅提取普通对白与时间。
 2. 无时间轴时粘贴文稿或拖入 TXT。默认每个非空行独立打轴。双语模式每两行配对。打轴后按住 Shift 点击字幕块或列表行连选，再点「分组」。按 Esc 离开输入框。译文和单语字幕的字形默认使用简体中文（SC）。字形控制生成器的字体区域，不会转换繁简。
@@ -33,7 +33,7 @@ macOS 直接调用应用主程序。无参数打开窗口，check、convert 和 
 
 render 使用应用内的隐藏系统 WebView、字体缓存和 MP4 导出器，不启动外部浏览器。系统 WebView 需要支持 H.264、AAC 编码。默认使用项目 JSON 的 layout，无设置时为 portrait。可用 --layout portrait、landscape 或 led 覆盖。--audio 相对于当前目录，JSON 中的 audio 相对于项目文件。
 
-输出文件须为新文件。检查结果以 JSON 写入标准输出，失败时写入标准错误并返回非零状态。构建桌面版使用 Bun，Windows ARM64 使用 Node.js 26 的单文件打包功能。构建脚本会将共用解析器编译成应用内的独立程序。源码调试可用 node cli/nerolisubs.mjs --help。
+输出文件须为新文件。检查结果以 JSON 写入标准输出，失败时写入标准错误并返回非零状态。桌面版通过 Cargo 生成原生 CLI。Web 和桌面界面通过 WebAssembly 调用同一份 Rust 编辑逻辑。源码调试可用 node cli/nerolisubs.mjs --help。
 
 原文使用 sourceVariant，支持 auto、jp、kr、sc、tc、hc。自动识别假名和谚文，纯汉字回退到译文设置。纯汉字日文请选日语，导入时用外文或外文＋中文分栏。译文和中文单语使用 fontVariant，默认 sc。JSON 保留分组，SRT 和 VTT 只保留多行文本及时间。
 
@@ -42,7 +42,7 @@ render 使用应用内的隐藏系统 WebView、字体缓存和 MP4 导出器，
 [MITNC-1.0](LICENSE)
 [the-shop/mitnc](https://github.com/the-shop/mitnc)
 
-Cloudflare Workers 静态资源目录为 `dist`，构建命令为 `bun run build`，自定义域名为 https://nerolisubs.dramark.dev 。
+Cloudflare Workers 静态资源目录为 `dist`，构建命令为 `pnpm run build`，自定义域名为 https://nerolisubs.dramark.dev 。
 
 ## 侧屏预览与导出
 
@@ -56,7 +56,7 @@ Cloudflare Workers 静态资源目录为 `dist`，构建命令为 `bun run build
 
 浏览器提供 WebMCP 时，可在「帮助 → 连接 WebMCP」手动开启。浏览器 Agent 可读取和修改当前标签页内未保存的工程，请仅在信任该 Agent 时开启。关闭连接、刷新或退出页面会注销工具。网页不监听本地端口。
 
-网页和桌面共享 project、cues、draft、quality、frame、plan、apply 七个工具。先读取 project，再带上 id 和 revision 预演并提交编辑。版本冲突时重新读取。需要 stdio 连接时请使用桌面版。
+网页和桌面共享七个 gui_* 工具。先读取 gui_read_project，再带上 id 和 revision 预演并提交编辑。版本冲突时重新读取。需要 stdio 连接时请使用桌面版。
 
 ## 桌面更新与发布
 
@@ -112,7 +112,7 @@ inspect 省略媒体字节。编辑 changes.json 后用 edit 合并，slides 整
 
 ### 共享编辑接口
 
-src/domain 中的 execute 接收 {cues,editor,meta} 和操作数组。命令行 edit --ops 也支持 draft、joinDraft、splitDraft、timeDraft 和批内 undo / redo。操作时间使用毫秒，工程 JSON 中 slides 使用秒。
+src/domain 中的 execute 接收 {cues,editor,meta} 和操作数组。命令行 edit --ops 也支持 draft、joinDraft、splitDraft、timeDraft。撤销和重做由 GUI 管理，批处理不接受 undo 或 redo。操作时间使用毫秒，工程 JSON 中 slides 使用秒。
 
 桌面适配器可从 Vue 根组件调用 readProject() 读取当前未保存内容及 id、revision。editProject({id,revision,operations}) 在同一事件循环内校验并提交，整批写入一条撤销记录。STALE_PROJECT 时须重新读取并核对目标，PROJECT_BUSY 时稍后重试。版本只在当前打开的会话有效。文件模式 CLI 独立读写磁盘工程。要编辑桌面窗口中的内容，可用 live 或 stdio MCP 连接当前会话。
 
@@ -122,12 +122,16 @@ src/domain 中的 execute 接收 {cues,editor,meta} 和操作数组。命令行 
 
 用桌面可执行文件运行以下命令，SESSION 替换成面板配置里的目录。
 
-    nerolisubs mcp "SESSION"
+    nerolisubs mcp-file
+    nerolisubs mcp-gui "SESSION"
     nerolisubs live "SESSION"
-    nerolisubs live "SESSION" project
-    nerolisubs live "SESSION" cues '{"limit":10}'
+    nerolisubs live "SESSION" gui_read_project
+    nerolisubs live "SESSION" gui_read_cues '{"limit":10}'
 
-第一条由 MCP 客户端通过 stdio 启动。第二条输出工具参数。project、cues、draft、quality 和 frame 读取当前工程，plan 预演，apply 提交。编辑参数为 id、revision 和 operations，索引从 0 开始，时间为毫秒。批内 undo 和 redo 只作用于本批。遇到 STALE_PROJECT 或超时，重新读取并核对目标。整个提交可在桌面端一次撤销。磁盘工程的打包和导出使用原有 CLI 文件命令。
+文件自动化使用 mcp-file，按工具传入 input_path 和 output_path。转换和编辑省略输出路径时默认预演。原地写入需要 in_place，覆盖已有输出需要 overwrite。
+
+桌面协作使用 mcp-gui，旧入口 mcp 仍指向桌面会话。先用 gui_read_project 取得 id 和 revision，带上 operations 调用 gui_plan_operations，确认差异后调用 gui_apply_operations。遇到 STALE_GUI_REVISION 或超时，重新读取并核对目标。提交进入 GUI 撤销历史，保存由用户决定。
+
 
 ### .nsubs 工程
 

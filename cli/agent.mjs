@@ -4,15 +4,15 @@ import {
   ListToolsRequestSchema,
   CallToolRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { validateAgentArgs } from "../src/domain/validate-agent.js";
+import { validateGuiToolArgs } from "../src/gui-mcp.js";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, unlink, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { agentTools } from "../src/domain/agent.js";
+import { guiTools as agentTools } from "../src/gui-mcp.js";
 
 export async function request(directory, name, args = {}) {
-  validateAgentArgs(name, args);
+  validateGuiToolArgs(name, args);
   const base = join(directory, randomUUID().replaceAll("-", ""));
   const expires = Date.now() + 30000;
   const data = JSON.stringify({ name, args, expires });

@@ -1,5 +1,10 @@
 import { ref, reactive, onUnmounted } from "vue";
-import { runAgent } from "./domain/agent.js";
+import {
+  GUI_MCP_SERVER_NAME,
+  GUI_TOOL_PREFIX,
+  resolveGuiTool,
+  runGuiTool,
+} from "./gui-mcp.js";
 import { createStage, layouts } from "./stage.js";
 
 async function frame({ meta, cues }, at) {
@@ -28,14 +33,17 @@ export function useAgent(session, read, context) {
   let timer, controller;
   async function dispatch(name, args) {
     try {
-      const value = await runAgent(
+      const value = await runGuiTool(
         session,
         context,
         (at) => frame(read(), at),
         name,
         args,
+        {
+          preserveLegacyErrors: !String(name).startsWith(GUI_TOOL_PREFIX),
+        },
       );
-      status.value = "最近调用了 " + name;
+      status.value = "最近调用了 " + resolveGuiTool(name).canonical;
       return { value };
     } catch (e) {
       status.value = e.message;
@@ -63,7 +71,7 @@ export function useAgent(session, read, context) {
     signal.throwIfAborted();
     await registerTools(model, signal, dispatch);
     signal.throwIfAborted();
-    info.value = { web: true };
+    info.value = { web: true, mode: "gui", server: GUI_MCP_SERVER_NAME };
   }
   async function poll(connection) {
     try {

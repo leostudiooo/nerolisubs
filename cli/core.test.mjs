@@ -69,13 +69,7 @@ test("concurrent GUI changes invalidate machine edits without committing a parti
     code: "STALE_PROJECT",
   });
 });
-test("draft timing supports undo and redo in an offline transaction", () => {
-  const state = { editor: { draft: "天", mode: "zh" }, cues: [] };
-  const result = execute(state, [
-    { op: "timeDraft", start: 0, end: 500 },
-    { op: "undo" },
-    { op: "redo" },
-  ]);
-  assert.equal(result.cues.length, 1);
-  assert.equal(result.editor.draft, "");
+test("only the GUI owns history", () => {
+  for (const op of ["undo", "redo"])
+    assert.throws(() => execute({ cues: [] }, [{ op }]), /操作 1/);
 });
