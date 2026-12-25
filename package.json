@@ -1,7 +1,7 @@
 {
   "name": "nerolisubs",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "scripts": {
     "dev": "node cli/build-core.mjs && vite --port 5178 --strictPort",

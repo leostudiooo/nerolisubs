@@ -31,16 +31,23 @@ export async function renderMovie(
     config.sampleRate === 48000 &&
     config.numberOfChannels === 2 &&
     (meta.quality?.encodedAAC === true || meta.quality?.fixed === true);
-  let buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
-    await file.arrayBuffer(),
-  );
-  if (buffer.numberOfChannels !== 2) {
-    const mix = new OfflineAudioContext(2, buffer.length, 48000);
-    const source = mix.createBufferSource();
-    source.buffer = buffer;
-    source.connect(mix.destination);
-    source.start();
-    buffer = await mix.startRendering();
+  // Packet timestamps include the edit list. Avoid decoding the entire AAC
+  // track into PCM just to determine the final frame's end time.
+  let buffer;
+  let duration = reuse ? await track.computeDuration().catch(() => 0) : 0;
+  if (!Number.isFinite(duration) || duration <= 0) {
+    buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
+      await file.arrayBuffer(),
+    );
+    if (buffer.numberOfChannels !== 2) {
+      const mix = new OfflineAudioContext(2, buffer.length, 48000);
+      const source = mix.createBufferSource();
+      source.buffer = buffer;
+      source.connect(mix.destination);
+      source.start();
+      buffer = await mix.startRendering();
+    }
+    duration = buffer.duration;
   }
   const channels = 2;
   if (
@@ -81,7 +88,7 @@ export async function renderMovie(
     : new AudioBufferSource({ codec: "aac", bitrate: 256000 });
   output.addVideoTrack(video);
   output.addAudioTrack(sound);
-  const end = buffer.duration * 1000;
+  const end = duration * 1000;
   const times = [
     ...new Set([
       0,

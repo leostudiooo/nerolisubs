@@ -72,7 +72,12 @@ async function scheduled(work) {
   }
 }
 export function part([path, key, ranges], family, weight) {
-  if (!tasks.has(key)) {
+  // One binary can be used by more than one @font-face declaration. Cache the
+  // loaded binary by its hash, but cache the generated rule by its full face
+  // description. Reusing a rule for a different range can make WebKit fall
+  // back for a single character even though its subset is already cached.
+  const taskKey = [key, family, weight, ranges].join("\0");
+  if (!tasks.has(taskKey)) {
     if (progress.total === progress.done)
       Object.assign(progress, { total: 0, done: 0, failed: false });
     progress.total++;
@@ -95,7 +100,7 @@ export function part([path, key, ranges], family, weight) {
         family +
         '";src:url(' +
         url +
-        ");font-weight:" +
+        ") format('woff2');font-style:normal;font-display:block;font-weight:" +
         weight +
         ";unicode-range:" +
         range +
@@ -104,13 +109,13 @@ export function part([path, key, ranges], family, weight) {
     })
       .catch((e) => {
         progress.failed = true;
-        tasks.delete(key);
+        tasks.delete(taskKey);
         throw e;
       })
       .finally(() => progress.done++);
-    tasks.set(key, job);
+    tasks.set(taskKey, job);
   }
-  return tasks.get(key);
+  return tasks.get(taskKey);
 }
 // Private family names keep WebKit from substituting local fonts.
 const regions = {
